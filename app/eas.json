@@ -10,8 +10,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.hellokakinada.in",
-        "EXPO_PUBLIC_WEB_URL": "https://new.hellokakinada.in"
+        "EXPO_PUBLIC_API_URL": "https://bold-mediumseagreen-jay-90.hostingersite.com",
+        "EXPO_PUBLIC_WEB_URL": "https://mindful-lightgreen-rabbit-92.hostingersite.com"
       },
       "environment": "preview"
     },
