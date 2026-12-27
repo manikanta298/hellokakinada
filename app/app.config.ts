@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config'
 /* Links to a listing on the website open in the app once the site’s /.well-known files carry the app’s signing details. */
 const site = new URL(process.env.EXPO_PUBLIC_WEB_URL ?? 'https://hellokakinada.in').hostname, real = /\./.test(site)
-export default { name: 'Hello Kakinada', slug: 'hello-kakinada', scheme: 'hellokakinada', version: '2.0.0', orientation: 'portrait', icon: './assets/icon.png',
+export default { name: 'Hello Kakinada', slug: 'hellokakinada', owner: 'hellokakinadas-team', scheme: 'hellokakinada', version: '2.0.0', orientation: 'portrait', icon: './assets/icon.png',
   /* Confirm the existing Play Store package name before the first build: an update must use the same one. */
   android: { ...(real && { intentFilters: [{ action: 'VIEW', autoVerify: true, data: [{ scheme: 'https', host: site, pathPrefix: '/listing/' }], category: ['BROWSABLE', 'DEFAULT'] }] }), package: process.env.ANDROID_PACKAGE ?? 'in.hellokakinada.app', adaptiveIcon: { foregroundImage: './assets/adaptive.png', backgroundColor: '#0a66ab' }, blockedPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.CAMERA', 'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'] },
   ios: { ...(real && { associatedDomains: [`applinks:${site}`] }), bundleIdentifier: process.env.IOS_BUNDLE_ID ?? 'in.hellokakinada.app', supportsTablet: true, config: { usesNonExemptEncryption: false } },
