@@ -6,7 +6,7 @@ import { date, dateTime, lead, STATUS } from '@/lib/format'
 import { Loading, Note, useAction, useLoad } from './ui'
 export type Figures = { days: number; views: number; visitors: number; leads: number; leadsByType: Record<string, number>; waitingLeads: number; viewsSince: string | null; daily: { day: string; views: number; leads: number }[] }
 export const LEAD: any = { ENQUIRY: 'Enquiry', POPUP: 'Call-back request', WHATSAPP: 'Opened WhatsApp', CALL: 'Viewed phone number', PHONE_REVEAL: 'Viewed phone number', JOB_APPLICATION: 'Job application' }
-export const Numbers = ({ rows }: { rows: [string, string | number][] }) => <dl className="mt-6 grid grid-cols-2 border-y-2 border-ink sm:grid-cols-4">{rows.map(([k, v]) => <div key={k} className="flex flex-col-reverse justify-end border-line px-3 py-3 odd:border-r sm:border-r sm:last:border-0"><dt>{k}</dt><dd className="text-[2rem] font-extrabold leading-none">{typeof v === 'number' ? v.toLocaleString('en-IN') : v}</dd></div>)}</dl>
+export const Numbers = ({ rows }: { rows: [string, string | number][] }) => <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">{rows.map(([k, v]) => <div key={k} className="card flex flex-col-reverse justify-end px-4 py-4"><dt>{k}</dt><dd className="text-[2.1rem] font-extrabold leading-none text-sea-deep">{typeof v === 'number' ? v.toLocaleString('en-IN') : v}</dd></div>)}</dl>
 /* Views were not counted before this system started, so days before that are described, not drawn as zero. */
 export function Performance({ path }: { path: string }) {
   const [days, set] = useState(30), l = useLoad<Figures>(`${path}?days=${days}`), d = l.data; if (l.error) return <Note kind="error">{l.error}</Note>; if (!d) return <Loading />

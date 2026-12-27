@@ -1,4 +1,5 @@
 'use client'
+import { Heart, MessageCircle, MessageSquareText, Phone, Send } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { api, store, visitorKey } from '@/lib/client'
@@ -31,11 +32,11 @@ export function ListingActions({ l }: { l: Listing }) {
   const contact = async (type: 'CALL' | 'WHATSAPP') => { const w = type === 'WHATSAPP' ? window.open('', '_blank') : null, r = await a.run(() => api('POST', `/listings/${l.id}/contact`, { type, visitorKey: visitorKey() })); if (!r) return w?.close(); track('contact_opened', { type, category: l.category.slug }); if (w) { w.opener = null; w.location.href = r.url } else setPhone(r.phone) }
   return <div className="grid gap-3">
     {a.error && <Note kind="error">{a.error.message}</Note>}
-    {l.phoneMasked && (phone ? <a className="btn text-[1.15rem]" href={`tel:${phone}`}>Call {phone.replace('+91', '')}</a> : <button className="btn" onClick={() => contact('CALL')} disabled={a.busy}>Show phone number</button>)}
-    {l.hasWhatsapp && <button className="btn border-leaf! bg-leaf!" onClick={() => contact('WHATSAPP')} disabled={a.busy}>Ask on WhatsApp</button>}
-    <button className="btn btn-line" disabled={!cfg} onClick={() => setOpen(l.job ? 'JOB_APPLICATION' : 'ENQUIRY')}>{l.job ? 'Apply here' : 'Send an enquiry'}</button>
-    <button className="btn btn-line" onClick={() => (me ? setMsg(true) : router.push(`/login/?next=/listing/${l.slug}/`))}>Write a message</button>
-    <button className="link justify-self-start py-2 font-semibold" aria-pressed={saved} onClick={async () => { if (!me) return router.push(`/login/?next=/listing/${l.slug}/`); if (await a.run(async () => { await api(saved ? 'DELETE' : 'PUT', `/me/favourites/${l.id}`); return true })) setSaved(!saved) }}>{saved ? 'Saved. Remove it' : 'Save for later'}</button>
+    {(l.phoneMasked || l.hasWhatsapp) && <div className="callbar lg:grid lg:gap-3">{l.phoneMasked && (phone ? <a className="btn" href={`tel:${phone}`}><Phone size={19} aria-hidden className="-mt-1 shrink-0" />Call {phone.replace('+91', '')}</a> : <button className="btn" onClick={() => contact('CALL')} disabled={a.busy}><Phone size={19} aria-hidden className="-mt-1 shrink-0" />Show phone number</button>)}
+    {l.hasWhatsapp && <button className="btn border-leaf! bg-leaf!" onClick={() => contact('WHATSAPP')} disabled={a.busy}><MessageCircle size={19} aria-hidden className="-mt-1 shrink-0" />Ask on WhatsApp</button>}</div>}
+    <button className="btn btn-line" disabled={!cfg} onClick={() => setOpen(l.job ? 'JOB_APPLICATION' : 'ENQUIRY')}><Send size={18} aria-hidden className="-mt-1" />{l.job ? 'Apply here' : 'Send an enquiry'}</button>
+    <button className="btn btn-line" onClick={() => (me ? setMsg(true) : router.push(`/login/?next=/listing/${l.slug}/`))}><MessageSquareText size={18} aria-hidden className="-mt-1" />Write a message</button>
+    <button className="inline-flex items-center gap-2 justify-self-start py-2 font-semibold text-sea hover:underline" aria-pressed={saved} onClick={async () => { if (!me) return router.push(`/login/?next=/listing/${l.slug}/`); if (await a.run(async () => { await api(saved ? 'DELETE' : 'PUT', `/me/favourites/${l.id}`); return true })) setSaved(!saved) }}><Heart size={19} aria-hidden className={`-mt-1 ${saved ? 'fill-brick text-brick' : ''}`} />{saved ? 'Saved. Remove it' : 'Save for later'}</button>
     {msg && <WriteTo l={l} onClose={() => setMsg(false)} />}
     {open && cfg && <Dialog title={open === 'POPUP' ? 'Want them to call you?' : open === 'JOB_APPLICATION' ? 'Apply for this job' : 'Send an enquiry'} onClose={() => setOpen(null)}>{open === 'POPUP' && <p className="mb-4">Leave your number and we will pass it to {l.contactName ?? 'the owner'} for this listing only.</p>}<EnquiryForm l={l} type={open} cfg={cfg} onDone={() => setOpen(null)} />{open === 'POPUP' && <button className="link mt-3 py-2" onClick={() => setOpen(null)}>Skip</button>}</Dialog>}
   </div>
