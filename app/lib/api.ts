@@ -8,7 +8,7 @@ let onExpired = () => {}; export const whenExpired = (f: () => void) => { onExpi
 export class ApiFail extends Error { constructor(public status: number, public code: string, message: string, public details?: any) { super(message) } get fields(): Record<string, string> { return this.details?.fields ?? {} } }
 export async function api<T = any>(method: string, path: string, body?: any): Promise<T> {
   const form = body instanceof FormData, sent = token, c = new AbortController(), timer = setTimeout(() => c.abort(), form ? 60_000 : 20_000); let r: Response
-  try { r = await fetch(`${API}/v1${path}`, { method, signal: c.signal, headers: { 'x-client': 'mobile', ...(token && { authorization: `Bearer ${token}` }), ...(body && !form && { 'content-type': 'application/json' }) }, body: form ? body : body && JSON.stringify(body) }) } catch { throw new ApiFail(0, 'OFFLINE', 'No connection. Check your internet and try again.') } finally { clearTimeout(timer) }
+  try { r = await fetch(`${API}/v1${path}`, { method, signal: c.signal, headers: { 'x-client': 'mobile', ...(token && { authorization: `Bearer ${token}` }), ...(body && !form && { 'content-type': 'application/json' }) }, body: form ? body : body && JSON.stringify(body) }) } catch { throw new ApiFail(0, 'OFFLINE', form ? 'The photo could not be sent. Check your internet and try again.' : 'No connection. Check your internet and try again.') } finally { clearTimeout(timer) }
   if (r.status === 401 && sent && sent === token) { await setToken(null); onExpired() }
   if (r.status === 204) return undefined as T; const j = await r.json().catch(() => ({})); if (!r.ok) throw new ApiFail(r.status, j.error?.code ?? 'ERROR', j.error?.message ?? 'Something went wrong. Please try again.', j.error?.details); return j
 }
