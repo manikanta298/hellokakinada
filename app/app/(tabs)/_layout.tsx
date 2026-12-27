@@ -1,7 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Tabs } from 'expo-router'
-import { C, F } from '@/components/ui'
+import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { C, F } from '@/components/ui'
 import { useApp } from '@/lib/state'
-/* A floating bar, so screens in this group leave room below their last item (see Page in components/ui.tsx). */
-export default function L() { const { me } = useApp(), I = (n: any) => ({ color, size }: any) => <Ionicons name={n} size={size} color={color} />; return <Tabs screenOptions={{ headerStyle: { backgroundColor: '#fff' }, headerShadowVisible: false, headerTintColor: C.ink, headerTitleStyle: { fontFamily: F.x, fontSize: 23 }, tabBarHideOnKeyboard: true, tabBarActiveTintColor: C.deep, tabBarInactiveTintColor: '#c9dbe8', tabBarActiveBackgroundColor: '#fff', tabBarItemStyle: { borderRadius: 22, overflow: 'hidden', marginHorizontal: 3 }, tabBarLabelStyle: { fontFamily: F.b, fontSize: 13, lineHeight: 20 }, tabBarIconStyle: { height: 26 }, tabBarStyle: { position: 'absolute', left: 0, right: 0, bottom: 12 + useSafeAreaInsets().bottom, marginHorizontal: 14, height: 70, paddingTop: 6, paddingBottom: 6, paddingHorizontal: 4, borderRadius: 28, borderTopWidth: 0, backgroundColor: C.ink, elevation: 10, shadowColor: '#062c4a', shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } } }}><Tabs.Screen name="index" options={{ title: 'Hello Kakinada', headerShown: false, tabBarLabel: 'Home', tabBarIcon: I('home-outline') }} /><Tabs.Screen name="search" options={{ title: 'Search', tabBarIcon: I('search-outline') }} /><Tabs.Screen name="add" options={{ title: 'Add a listing', tabBarLabel: 'Add', tabBarIcon: I('add-circle-outline') }} /><Tabs.Screen name="account" options={{ title: 'My account', tabBarLabel: 'Account', tabBarIcon: I('person-outline'), tabBarBadge: me?.unread || undefined }} /></Tabs> }
+export default function L() {
+  const { me } = useApp(), ins = useSafeAreaInsets(), I = (n: string) => ({ color, focused }: any) => <Ionicons name={(focused ? n : n + '-outline') as any} size={23} color={color} />
+  return <Tabs screenOptions={{ headerStyle: { backgroundColor: '#fff' }, headerShadowVisible: false, headerTintColor: C.ink, headerTitleStyle: { fontFamily: F.x, fontSize: 20 }, tabBarHideOnKeyboard: true, tabBarActiveTintColor: C.sea, tabBarInactiveTintColor: C.soft, tabBarLabelStyle: { fontFamily: F.b, fontSize: 11, lineHeight: 16 }, tabBarIconStyle: { height: 26 }, tabBarStyle: { height: 66 + ins.bottom, paddingTop: 6, paddingBottom: 6 + ins.bottom, backgroundColor: '#fff', borderTopWidth: 1, borderColor: C.line, elevation: 8 } }}>
+    <Tabs.Screen name="index" options={{ title: 'Hello Kakinada', headerShown: false, tabBarLabel: 'Home', tabBarIcon: I('home') }} />
+    <Tabs.Screen name="categories" options={{ title: 'Categories', tabBarIcon: I('grid') }} />
+    <Tabs.Screen name="add" options={{ title: 'Add a listing', tabBarLabel: 'Post', tabBarIcon: () => <View style={{ width: 56, height: 56, borderRadius: 28, marginTop: -28, borderWidth: 4, borderColor: '#fff', backgroundColor: C.sea, alignItems: 'center', justifyContent: 'center', shadowColor: C.sea, shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 6 }}><Ionicons name="add" size={30} color="#fff" /></View> }} />
+    <Tabs.Screen name="inbox" options={{ title: 'Alerts', tabBarIcon: I('notifications'), tabBarBadge: me?.unread || undefined }} />
+    <Tabs.Screen name="account" options={{ title: 'My account', tabBarLabel: 'Profile', tabBarIcon: I('person') }} />
+    <Tabs.Screen name="search" options={{ title: 'Search', href: null }} /></Tabs>
+}

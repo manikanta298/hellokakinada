@@ -90,3 +90,6 @@ A local platform for Kakinada District: jobs, houses for rent, property for sale
 - Hostinger stops an unused app after 5 minutes and starts it on the next visit. That is normal.
 - `Not found` at the API's main address is normal. Check `/health`.
 - Changing a `NEXT_PUBLIC_` value needs a rebuild.
+
+## Design (27 Dec 2026)
+The look follows the owner's own Lovable design (HelloKakinada): blue header with rounded bottom, round tinted category icons, photo cards with a heart, white bottom bar with a raised Post button. Font: Poppins, with Anek Telugu for Telugu letters. No hand-drawn pictures. Icons are Phosphor (MIT), made by design/art.py. The hero photo (Kakinada port, Arunk336, CC BY-SA 4.0) needs the credit kept in the website footer.

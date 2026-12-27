@@ -1,38 +1,36 @@
 @import "tailwindcss";
 @theme {
-  --font-sans: "Anek Telugu Variable", system-ui, sans-serif;
-  --color-ink: #0d2538; --color-soft: #466073; --color-line: #d6e2ea; --color-sea: #0a66ab; --color-sea-deep: #084f86; --color-lagoon: #0b8f98; --color-salt: #eaf4f9; --color-turmeric: #f5bd1f; --color-leaf: #17713f; --color-brick: #b3261e;
+  --font-sans: "Poppins", "Anek Telugu Variable", system-ui, sans-serif;
+  --color-ink: #0d2538; --color-soft: #466073; --color-line: #d6e2ea; --color-sea: #1273b8; --color-sea-deep: #0b4f83; --color-lagoon: #0b8f98; --color-salt: #e4f1fc; --color-turmeric: #f9b233; --color-leaf: #17713f; --color-brick: #b3261e;
 }
 @layer base {
-  html { color: var(--color-ink); background: #fff; font-family: var(--font-sans); font-size: 17px; line-height: 1.5; -webkit-text-size-adjust: 100% }
+  html { color: var(--color-ink); background: #fff; font-family: var(--font-sans); font-size: 16px; line-height: 1.55; -webkit-text-size-adjust: 100% }
   h1, h2, h3 { line-height: 1.15; font-weight: 700; text-wrap: balance }
-  h1 { font-size: clamp(1.7rem, 4.5vw, 2.6rem); font-stretch: 88%; letter-spacing: -.01em } h2 { font-size: 1.55rem; font-stretch: 90%; font-weight: 750 } h3 { font-size: 1.1rem; font-weight: 650 }
+  h1 { font-size: clamp(1.55rem, 4vw, 2.3rem); letter-spacing: -.02em } h2 { font-size: 1.35rem; font-weight: 600; letter-spacing: -.01em } h3 { font-size: 1.02rem; font-weight: 600 }
   :focus-visible { outline: 3px solid var(--color-turmeric); outline-offset: 2px }
   button, select, summary { cursor: pointer }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 }
 @layer components {
   .wrap { width: min(1160px, 100% - 2rem); margin-inline: auto }
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 48px; padding: .68rem 1.15rem .42rem; line-height: 1.2; font-weight: 650; background: var(--color-sea); color: #fff; border-radius: 14px; border: 2px solid var(--color-sea); text-align: center } .btn:hover { background: var(--color-sea-deep); border-color: var(--color-sea-deep) } .btn:disabled { opacity: .55; cursor: wait }
-  .btn-line { background: #fff; border-color: #9cc3de; color: var(--color-sea) } .btn-line:hover { background: var(--color-salt); color: var(--color-sea-deep) } .btn-red { background: #fff; color: var(--color-brick); border-color: var(--color-brick) } .btn-red:hover { background: #fdf1f0; border-color: var(--color-brick) } .btn-sm { min-height: 40px; padding: .42rem .8rem .22rem; font-size: .93rem }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 48px; padding: .55rem 1.2rem; line-height: 1.2; font-weight: 600; background: var(--color-sea); color: #fff; border-radius: 14px; border: 2px solid var(--color-sea); text-align: center } .btn:hover { background: var(--color-sea-deep); border-color: var(--color-sea-deep) } .btn:disabled { opacity: .55; cursor: wait }
+  .btn-line { background: #fff; border-color: #9cc3de; color: var(--color-sea) } .btn-line:hover { background: var(--color-salt); color: var(--color-sea-deep) } .btn-red { background: #fff; color: var(--color-brick); border-color: var(--color-brick) } .btn-red:hover { background: #fdf1f0; border-color: var(--color-brick) } .btn-sm { min-height: 40px; padding: .35rem .95rem; font-size: .93rem }
   .field { display: block; width: 100%; min-height: 48px; padding: .5rem .85rem; border: 1.5px solid #8ba2b3; border-radius: 14px; background: #fff; color: inherit; font: inherit } textarea.field { min-height: 130px } .field[aria-invalid=true] { border-color: var(--color-brick); border-width: 2px }
   /* On wide screens the filters are always open; on phones they fold away above the results. */
   @media (min-width: 64rem) { .filters::details-content { content-visibility: visible; display: contents } }
-  .field { padding-top: .62rem; padding-bottom: .4rem }
   .card { background: #fff; border: 1px solid var(--color-line); border-radius: 20px }
   .field:focus-visible { outline: 3px solid #7fc1ea; outline-offset: 0; border-color: var(--color-sea) }
-  .chip { display: inline-flex; align-items: center; min-height: 42px; padding: .35rem 1rem .1rem; border-radius: 99px; border: 1.5px solid var(--color-line); background: #fff; font-weight: 600; white-space: nowrap } .chip:hover { border-color: var(--color-sea) } .chip[aria-current] { background: var(--color-ink); border-color: var(--color-ink); color: #fff }
+  .chip { display: inline-flex; align-items: center; min-height: 42px; padding: .3rem 1rem; border-radius: 99px; border: 1.5px solid var(--color-line); background: #fff; font-weight: 600; white-space: nowrap } .chip:hover { border-color: var(--color-sea) } .chip[aria-current] { background: var(--color-sea); border-color: var(--color-sea); color: #fff }
   .scroller { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding: 3px 1rem } .scroller::-webkit-scrollbar { display: none }
   /* Cards slide sideways on phones and sit in one row on wide screens. */
   .shelf { display: flex; gap: .9rem; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-left: 1rem; margin-inline: -1rem; padding: 2px 1rem 6px; scrollbar-width: none } .shelf::-webkit-scrollbar { display: none }
   @media (min-width: 40rem) { .shelf { display: grid; grid-template-columns: repeat(2, 1fr); overflow: visible; margin: 0; margin-top: 1rem; padding: 0 } } @media (min-width: 64rem) { .shelf { grid-template-columns: repeat(4, 1fr) } }
-  .hero::before { content: ''; position: absolute; inset: 0; z-index: -1; background: url(/art/harbour-tall.webp) 72% 100% / cover no-repeat }
-  @media (min-width: 48rem) { .hero::before { background: url(/art/harbour.webp) 50% 100% / cover no-repeat } }
-  /* One boat rides the water slowly. It stands still for people who ask for less motion. */
-  .boat { position: absolute; z-index: -1; right: 5%; bottom: 84px; width: 190px; height: auto; transform-origin: 50% 90%; animation: ride 6s ease-in-out infinite alternate } @media (min-width: 48rem) { .boat { right: 12%; bottom: 104px; width: 290px } } @keyframes ride { from { transform: translate(-7px, 0) rotate(-2.2deg) } 50% { transform: translate(0, 5px) rotate(.4deg) } to { transform: translate(7px, 0) rotate(2.200deg) } }
+  .hero::before { content: ''; position: absolute; inset: 0; z-index: -1; }
+  @media (min-width: 64rem) { .hero::before { background: linear-gradient(90deg, rgb(11 79 131 / .92), rgb(18 115 184 / .15) 72%), url(/art/port.webp) 50% 100% / cover no-repeat } }
   /* On a phone the call and WhatsApp buttons of a listing stay on screen. */
-  @media (max-width: 63.99rem) { .callbar { position: fixed; inset: auto 0 0; z-index: 30; display: flex; gap: .6rem; padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--color-line); box-shadow: 0 -8px 24px rgb(6 44 74 / .1) } .callbar > * { flex: 1; padding-inline: .4rem; font-size: .95rem; white-space: nowrap; gap: .4rem } }
+  @media (max-width: 63.99rem) { .callbar { position: fixed; inset: auto 0 0; z-index: 30; display: flex; gap: .5rem; padding: .7rem .75rem calc(.7rem + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--color-line); box-shadow: 0 -8px 24px rgb(6 44 74 / .1) } .callbar > * { min-width: 0 } .callbar .mini { flex: 0 0 66px; flex-direction: column; gap: .15rem; min-height: 54px; padding: .3rem; font-size: .7rem; font-weight: 500; background: #fff; color: var(--color-sea); border: 1px solid var(--color-line); border-radius: 18px } .callbar .main { flex: 1; min-height: 54px; background: var(--color-sea); color: #fff; border-color: var(--color-sea); border-radius: 18px } .callbar .shown { flex: 1 1 auto; font-size: .84rem; min-height: 54px; padding: .3rem; border-radius: 18px } }
+  .eyebrow { font-size: .74rem; font-weight: 500; line-height: 1.5; letter-spacing: .02em; text-transform: uppercase; color: var(--color-sea) }
   .link { color: var(--color-sea); text-decoration: underline; text-underline-offset: 3px } .link:hover { color: var(--color-sea-deep) }
   .prose-hk { max-width: 68ch } .prose-hk :is(p, ul, ol, table) { margin-block: .9em } .prose-hk h2 { margin-top: 1.6em } .prose-hk ul { list-style: disc; padding-left: 1.3em } .prose-hk ol { list-style: decimal; padding-left: 1.3em } .prose-hk a { color: var(--color-sea); text-decoration: underline } .prose-hk img { max-width: 100%; height: auto }
-  .tag { display: inline-block; padding: .16rem .6rem 0; font-size: .85rem; font-weight: 600; line-height: 1.6; border-radius: 99px; background: var(--color-salt); color: var(--color-ink) }
+  .tag { display: inline-block; padding: .06rem .6rem; font-size: .85rem; font-weight: 600; line-height: 1.6; border-radius: 99px; background: var(--color-salt); color: var(--color-ink) }
 }

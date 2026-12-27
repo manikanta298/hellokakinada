@@ -1,10 +1,11 @@
 import type { Metadata } from 'next'
+import { MapPin } from 'lucide-react'
 import Link from 'next/link'
 import { notFound, permanentRedirect } from 'next/navigation'
 import { cache } from 'react'
-import { art, catHref } from '@/components/icons'
+import { CatIcon, catHref } from '@/components/icons'
 import { ListingActions, ReviewAndReport } from '@/components/listing-actions'
-import { ListingCard } from '@/components/listing-row'
+import { Featured, kindOf, ListingCard, Rooms, Verified } from '@/components/listing-row'
 import { date, dateTime, facts, lead } from '@/lib/format'
 import { get, meta, SITE } from '@/lib/server'
 import type { Listing } from '@/lib/types'
@@ -29,13 +30,14 @@ export default async function Page({ params }: P) {
   return <div className="wrap pb-24 pt-6 lg:pb-6">{s && <Ld d={s} />}
     <nav aria-label="You are here" className="mb-4 text-[.95rem]"><Link className="link" href="/">Home</Link> / <Link className="link" href={catHref(l.category.slug)}>{l.category.name}</Link></nav>
     <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[1fr_320px] lg:grid-rows-[auto_1fr]"><div className="min-w-0">
-      <h1 className="break-words">{l.title}</h1>{lead(l) && <p className="mt-2 text-[1.5rem] font-bold text-sea-deep [font-stretch:90%]">{lead(l)}</p>}
-      <p className="mt-2 flex flex-wrap gap-2">{l.featured && <span className="tag bg-turmeric!">Featured</span>}{l.verified && <span className="tag bg-leaf! text-white!">Verified by staff</span>}{l.rating.count > 0 && <span>{l.rating.average.toFixed(1)} out of 5 from {l.rating.count} {l.rating.count === 1 ? 'review' : 'reviews'}</span>}</p>
-      {l.images.length > 0 ? <div className="mt-5 flex snap-x gap-3 overflow-x-auto pb-2" tabIndex={0} role="group" aria-label="Photos">{l.images.map((i, n) => <img key={i.id} src={i.url} alt={`Photo ${n + 1} of ${l.title}`} className="h-[min(420px,64vw)] max-w-none snap-start rounded-[20px] bg-salt" />)}</div> : <img src={art(l.category.slug)} alt="" className="mt-5 h-[210px] w-full rounded-[20px] object-cover sm:h-[280px]" />}</div>
+      {l.images.length > 0 ? <div className="mb-5 flex snap-x gap-3 overflow-x-auto pb-2" tabIndex={0} role="group" aria-label="Photos">{l.images.map((i, n) => <img key={i.id} src={i.url} alt={`Photo ${n + 1} of ${l.title}`} className="h-[min(420px,64vw)] max-w-none snap-start rounded-[20px] bg-salt" />)}</div> : <CatIcon slug={l.category.slug} className="mb-5 h-[170px] w-full rounded-[20px]" inner="76px" />}
+      <p className="flex flex-wrap items-center gap-2"><span className="eyebrow">{kindOf(l)}</span>{l.featured && <Featured />}{l.verified && <Verified />}</p><h1 className="mt-1 break-words">{l.title}</h1>{l.location && <p className="mt-1.5 flex items-center gap-1.5 text-soft"><MapPin size={17} aria-hidden />{l.location.name}</p>}<Rooms l={l} />{lead(l) && <p className="mt-4 inline-block rounded-[20px] bg-salt px-4 py-3 text-sea-deep"><span className="block text-[.85rem] text-soft">{l.job ? 'Salary' : l.event ? 'When' : 'Price'}</span><span className="text-[1.2rem] font-bold">{lead(l)}</span></p>}
+      <p className="mt-2 flex flex-wrap gap-2">{l.rating.count > 0 && <span>{l.rating.average.toFixed(1)} out of 5 from {l.rating.count} {l.rating.count === 1 ? 'review' : 'reviews'}</span>}</p>
+</div>
       <aside className="card p-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"><ListingActions l={l} /><div className="mt-4 border-t border-line pt-4 text-[.95rem]"><p>Listed by <Link className="link font-semibold" href={`/vendor/${l.owner.slug}/`}>{l.owner.name}</Link></p><p className="text-soft">Added on {date(l.publishedAt)}</p><p className="mt-4">Never pay before you have seen the place, the goods or the employer.</p></div></aside>
       <div className="min-w-0 lg:col-start-1">
       
-      {rows.length > 0 && <dl className="card mt-6 px-5 py-2">{rows.map(([k, v]) => <div key={k} className="grid grid-cols-[9.5rem_1fr] gap-3 border-b border-line py-2.5 last:border-0"><dt className="text-soft">{k}</dt><dd className="min-w-0 break-words font-semibold">{v}</dd></div>)}</dl>}
+      {rows.length > 0 && <dl className="card mt-0 px-5 py-2">{rows.map(([k, v]) => <div key={k} className="grid grid-cols-[9.5rem_1fr] gap-3 border-b border-line py-2.5 last:border-0"><dt className="text-soft">{k}</dt><dd className="min-w-0 break-words font-semibold">{v}</dd></div>)}</dl>}
       <div className="prose-hk mt-6 whitespace-pre-line break-words">{l.description}</div>
       {!!l.videos?.length && <section className="mt-8"><h2>{l.videos.length > 1 ? 'Videos' : 'Video'}</h2><div className="mt-3 grid gap-4">{l.videos.map((v, n) => <iframe key={v} className="aspect-video w-full rounded-[20px] border-0 bg-ink" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" title={`Video ${n + 1} of ${l.title}`} src={`https://www.youtube-nocookie.com/embed/${v}?rel=0`} />)}</div></section>}
       {l.hours && Object.keys(l.hours).length > 0 && <section className="mt-6"><h2>Opening hours</h2><dl className="mt-2">{Object.entries(l.hours).map(([d, h]) => <div key={d} className="flex max-w-[320px] justify-between"><dt>{d}</dt><dd>{h}</dd></div>)}</dl></section>}
