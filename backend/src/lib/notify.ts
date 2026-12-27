@@ -35,7 +35,8 @@ export async function deliver({ id }: { id: string }) {
     const r = await fetch('https://api.onesignal.com/notifications', { method: 'POST', headers: { authorization: `Key ${env.ONESIGNAL_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ app_id: env.ONESIGNAL_APP_ID, target_channel: 'push', include_aliases: { external_id: [n.userId] }, headings: { en: n.title }, contents: { en: n.body }, url: env.WEB_URL + (n.link ?? '/dashboard/notifications/') }), signal: AbortSignal.timeout(10_000) }), j: any = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(`OneSignal: ${JSON.stringify(j.errors ?? r.status).slice(0, 300)}`); if (!j.id) return 'skip'
   })
-  if (n.user.email && pref?.email !== false) await once('email', n.user.email, mailer && (async () => { await mailer!.sendMail({ from: mailFrom, to: n.user.email!, subject: n.title, text: `${n.body}\n\n${n.link ? env.WEB_URL + n.link : env.WEB_URL}` }) }))
+  /* People copied from the old site who have not signed in here yet never agreed to mail from this one. */
+  if (n.user.email && (n.user.emailVerifiedAt || n.user.mobileVerifiedAt) && pref?.email !== false) await once('email', n.user.email, mailer && (async () => { await mailer!.sendMail({ from: mailFrom, to: n.user.email!, subject: n.title, text: `${n.body}\n\n${n.link ? env.WEB_URL + n.link : env.WEB_URL}` }) }))
   if (errors.length) throw new Error(errors.join('; '))
 }
 

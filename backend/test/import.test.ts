@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path'
 import mariadb from 'mariadb'
 import sharp from 'sharp'
-import { call, close, db, otp, reset, skipCooldown } from './helpers.ts'
+import { call, close, db, otp, reset, skipCooldown, staff } from './helpers.ts'
 const u = new URL(process.env.DATABASE_URL!), NAME = `hk_wp_${Date.now()}_test`, dir = mkdtempSync('/tmp/hk-import-'), up = join(dir, 'uploads'), c = await mariadb.createConnection({ host: u.hostname, port: Number(u.port || 3306), user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), multipleStatements: true, allowPublicKeyRetrieval: true })
 const run = (...a: string[]) => { try { return { code: 0, out: execFileSync('npx', ['tsx', join(process.cwd(), 'scripts/import-wordpress.ts'), ...a], { cwd: dir, env: { ...process.env, WP_DATABASE_URL: process.env.DATABASE_URL!.replace(/\/[^/]+$/, `/${NAME}`), WP_UPLOADS: up }, encoding: 'utf8', stdio: 'pipe' }) } } catch (e: any) { return { code: e.status as number, out: `${e.stdout}${e.stderr}` } } }
 after(async () => { await c.query(`DROP DATABASE IF EXISTS ${NAME}`); await c.end(); await close() })
@@ -68,3 +68,18 @@ test('people keep their password and Google link, but no mobile is trusted', asy
 })
 test('old addresses still lead somewhere', async () => { const to = async (p: string) => (await call('GET', `/redirect?path=${encodeURIComponent(p)}`)).body.to; assert.equal(await to('/old-page/'), '/beach-festival/'); assert.equal(await to('/category/local-news/'), '/blogs/'); assert.match(await to('/vendor/sitaexample-com/'), /^\/vendor\/member/); const post = (await call('GET', '/content/beach-festival')).body; assert.doesNotMatch(post.html, /wp-content|srcset/); assert.match(post.html, /\/media\/.+\.webp/) })
 test('running it twice changes nothing', async () => { const n = async () => [await db.user.count(), await db.listing.count(), await db.media.count(), await db.review.count(), await db.message.count(), await db.payment.count(), await db.planCredit.count(), await db.contentPage.count(), await db.categoryField.count()]; const a = await n(); run(); assert.deepEqual(await n(), a); assert.ok(existsSync(join(dir, 'import-report.json'))) })
+test('the admin panel runs the same import from the folder of the old site, and never shows its password', async () => {
+  const { env } = await import('../src/config.ts'), { readWpConfig } = await import('../src/modules/oldsite.ts')
+  assert.deepEqual(readWpConfig(`<?php\n// define( 'DB_NAME', 'old' );\ndefine( 'DB_NAME', 'n' );\ndefine('DB_USER', "u");\ndefine( 'DB_PASSWORD', 'a\\'b@/#' );\ndefine( 'DB_HOST', 'localhost' );\n$table_prefix = 'xy_';`), { url: `mysql://u:${encodeURIComponent("a'b@/#")}@127.0.0.1:3306/n`, prefix: 'xy_' })
+  const boss = { admin: (await staff()).admin }, wait = async () => { for (let i = 0; i < 150; i++) { const r = (await call('GET', '/admin/old-site', undefined, boss)).body; if (r.state?.status !== 'running') return r; await new Promise((k) => setTimeout(k, 200)) } throw new Error('did not finish') }
+  assert.equal((await call('GET', '/admin/old-site')).status, 401); assert.equal((await call('POST', '/admin/old-site', { doing: 'look' }, boss)).status, 409, 'nothing runs before the owner sets it up')
+  const root = join(dir, 'site'); mkdirSync(join(root, 'wp-content'), { recursive: true }); (await import('node:fs')).symlinkSync(up, join(root, 'wp-content/uploads'))
+  const cfg = (pass: string) => writeFileSync(join(root, 'wp-config.php'), `<?php\ndefine( 'DB_NAME', '${NAME}' );\ndefine( 'DB_USER', '${decodeURIComponent(u.username)}' );\ndefine( 'DB_PASSWORD', '${pass}' );\ndefine( 'DB_HOST', '${u.hostname}:${u.port || 3306}' );\n$table_prefix = 'wp_';\n`)
+  env.WP_ROOT = root
+  try {
+    cfg('wrong-SECRET'); assert.equal((await call('POST', '/admin/old-site', { doing: 'look' }, boss)).status, 202); let r = await wait(); assert.equal(r.state.status, 'failed'); assert.doesNotMatch(JSON.stringify(r), /SECRET/); assert.doesNotMatch(r.state.error, new RegExp(u.hostname))
+    cfg(decodeURIComponent(u.password)); await call('POST', '/admin/old-site', { doing: 'look' }, boss); r = await wait(); assert.equal(r.state.status, 'done', r.state.error); assert.ok(r.look.posts.some((x: any) => x.t === 'hp_listing')); assert.doesNotMatch(JSON.stringify(r.look), /fetch\(SHEET/)
+    const before = await db.user.count(); await call('POST', '/admin/old-site', { doing: 'import' }, boss); r = await wait(); assert.equal(r.state.status, 'done', r.state.error); assert.equal(r.report.counts.listings.imported, 5, 'the listing without a member now belongs to the site’s own account'); assert.equal(await db.user.count(), before)
+    assert.equal((await db.listing.findFirstOrThrow({ where: { slug: 'lost' } })).ownerId, (await db.user.findFirstOrThrow({ where: { adminRoleId: { not: null } } })).id)
+  } finally { env.WP_ROOT = '' }
+})

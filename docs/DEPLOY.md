@@ -70,6 +70,10 @@ Photos to Cloudflare R2: fill in the `S3_…` values, run `npm run photos:move -
 
 ## 5. Bring the WordPress data over (rehearsal)
 
+**From the admin panel (same server as WordPress).** Set `WP_ROOT=/home/<account>/domains/hellokakinada.in/public_html` on the API, restart it, and open Admin, Old website. "Count what is there" lists what WordPress holds; "Import everything" copies it. The API takes the database settings from WordPress's own `wp-config.php` by itself and opens a **read-only** connection to the live database, so this route does not need a copy. Setting `WP_ROOT` is the owner's consent to that. Remove it after the last import. To use a restored copy instead, set `WP_DATABASE_URL` and `WP_UPLOADS`. It is safe to repeat, and carries on if it was cut off. People copied from WordPress get no email from the new site until they have signed in there.
+
+**By hand, from a restored copy:**
+
 1. In hPanel, download the newest database backup of the live site (the largest one listed for hellokakinada.in) and the folder `wp-content/uploads`. This only reads from the live site.
 2. Load it into a separate database on the VPS: `gunzip -c backup.sql.gz | mysql wp_copy`.
 3. Look first: `WP_DATABASE_URL=mysql://…/wp_copy npm run import:wp --prefix backend -- --inspect`. It lists every field the site really uses, every unusual table, and saves old code snippets. The popup and the Google Sheet address may be among them.

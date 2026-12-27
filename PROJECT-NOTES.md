@@ -93,3 +93,6 @@ A local platform for Kakinada District: jobs, houses for rent, property for sale
 
 ## Design (27 Dec 2026)
 The look follows the owner's own Lovable design (HelloKakinada): blue header with rounded bottom, round tinted category icons, photo cards with a heart, white bottom bar with a raised Post button. Font: Poppins, with Anek Telugu for Telugu letters. No hand-drawn pictures. Icons are Phosphor (MIT), made by design/art.py. The hero photo (Kakinada port, Arunk336, CC BY-SA 4.0) needs the credit kept in the website footer.
+
+## Old website import
+Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/oldsite.ts` (admin routes), `admin/app/old-site`. Off until the owner sets `WP_ROOT` or `WP_DATABASE_URL`. Reads WordPress in read-only sessions only. Tested on a mock WordPress database, not yet proven on the real one.

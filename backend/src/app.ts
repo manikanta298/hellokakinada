@@ -17,6 +17,7 @@ import './modules/payments.ts'
 import './modules/whatsapp.ts'
 import './modules/admin.ts'
 import './modules/owner.ts'
+import './modules/oldsite.ts'
 import { burst } from './jobs.ts'
 import { safeEqual } from './lib/crypto.ts'
 export const app = express()
