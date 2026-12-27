@@ -267,6 +267,8 @@ model Listing {
   hours         Json?
   social        Json?
   attributes    Json?
+  /// YouTube video ids, shown while the plan allows them
+  videos        Json?
   pricePaise    BigInt?
   featuredUntil DateTime?
   verifiedAt    DateTime?
