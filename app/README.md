@@ -23,6 +23,6 @@ npx eas-cli build --platform android --profile preview     # a test file for you
 npx eas-cli build --platform all --profile production      # for the stores
 ```
 
-Add `EAS_PROJECT_ID`, `ANDROID_PACKAGE`, `IOS_BUNDLE_ID` and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` in the Expo project's environment variables. The server addresses are already in `eas.json`.
+The app is linked to its Expo project in `app.config.ts`. Add `ANDROID_PACKAGE`, `IOS_BUNDLE_ID` and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` in the Expo project's environment variables. The server addresses are already in `eas.json`.
 
 Pushing to GitHub does not change phones. Each update needs a new build, sent to the stores.

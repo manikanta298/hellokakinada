@@ -7,4 +7,4 @@ export default { name: 'Hello Kakinada', slug: 'hello-kakinada', scheme: 'hellok
   ios: { ...(real && { associatedDomains: [`applinks:${site}`] }), bundleIdentifier: process.env.IOS_BUNDLE_ID ?? 'in.hellokakinada.app', supportsTablet: true, config: { usesNonExemptEncryption: false } },
   web: { output: 'single', bundler: 'metro' },
   plugins: ['expo-router', ['expo-secure-store', { faceIDPermission: false }], 'expo-font', 'expo-notifications', ['expo-splash-screen', { image: './assets/adaptive.png', backgroundColor: '#0a66ab', imageWidth: 180 }], ['expo-image-picker', { photosPermission: 'Hello Kakinada uses your photos only when you add them to a listing.', cameraPermission: false, microphonePermission: false }]],
-  extra: { eas: { projectId: process.env.EAS_PROJECT_ID } } } satisfies ExpoConfig
+  extra: { eas: { projectId: process.env.EAS_PROJECT_ID ?? '99b6e637-46e3-49e6-8fa3-6312da08b1c8' } } } satisfies ExpoConfig
