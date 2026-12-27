@@ -17,7 +17,7 @@
     "import:wp": "tsx scripts/import-wordpress.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-concurrency=1 test/*.test.ts",
-    "build": "PRISMA_SCHEMA_ENGINE_BINARY=/bin/true prisma generate"
+    "build": "PRISMA_SCHEMA_ENGINE_BINARY=/bin/true prisma generate && node scripts/build.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3",
@@ -26,6 +26,7 @@
     "bcryptjs": "^3",
     "cookie-parser": "^1",
     "cors": "^2",
+    "esbuild": "^0.28.2",
     "exceljs": "^4.4.0",
     "express": "^5",
     "google-auth-library": "^10",

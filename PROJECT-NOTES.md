@@ -62,9 +62,9 @@ A local platform for Kakinada District: jobs, houses for rent, property for sale
 | Backend and MySQL | Live on a Hostinger test address; tables made automatically |
 | Website | Live on a Hostinger test address |
 | Email codes | Built and tested here; not yet proven with a real email |
-| Admin panel | Built and tested here; not deployed |
+| Admin panel | Live on a Hostinger test address |
 | App | Built; no installable file made, not tried on a phone |
-| GitHub automatic deployment | Not linked yet |
+| GitHub automatic deployment | Working: a push to `main` updates backend, website and admin |
 
 86 backend tests pass. Requirement by requirement: `CHECKLIST.md`.
 
@@ -86,6 +86,7 @@ A local platform for Kakinada District: jobs, houses for rent, property for sale
 - Hostinger loads the start file with `require()`, so it must not use a top-level `await`.
 - On Hostinger the application type is Express for the website too, with entry file `server.js`.
 - In production the backend stops if a key is missing. The runtime log names it.
+- The running backend must not need a compiler. Hostinger can stop extra processes, and then the API fails with “The service was stopped”. `npm run build` therefore puts plain JavaScript in `backend/dist`.
 - Hostinger stops an unused app after 5 minutes and starts it on the next visit. That is normal.
 - `Not found` at the API's main address is normal. Check `/health`.
 - Changing a `NEXT_PUBLIC_` value needs a rebuild.
