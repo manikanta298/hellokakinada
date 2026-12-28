@@ -7,8 +7,16 @@ export async function api<T = any>(method: string, path: string, body?: any): Pr
   if (r.status === 204) return undefined as T
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new ApiFail(r.status, j.error?.code ?? 'ERROR', j.error?.message ?? 'Something went wrong. Please try again.', j.error?.details); return j
 }
-/* Sends one file and reports how far it is, which fetch cannot do. */
-export function upload(path: string, file: File, onProgress: (pct: number) => void): Promise<any> {
+/* Sends one file. The hosting puts the server to sleep and restarts it at each update, so a broken connection is tried again three times, over half a minute, before anyone is bothered. */
+export async function upload(path: string, file: File, onProgress: (pct: number) => void): Promise<any> {
+  for (let n = 1; ; n++) try { return await sendFile(path, file, onProgress) } catch (e: any) {
+    if (e.code === 'UNAUTHENTICATED') throw new ApiFail(401, e.code, 'You have been signed out. Sign in again in another tab, then press Try again here.')
+    if (e.code !== 'OFFLINE' || n === 4) throw e
+    onProgress(0); await new Promise((r) => setTimeout(r, [2000, 8000, 20_000][n - 1])); await api('GET', '/admin/auth/me').catch((x: any) => { if (x.status === 401) throw new ApiFail(401, 'UNAUTHENTICATED', 'You have been signed out. Sign in again in another tab, then press Try again here.') })
+  }
+}
+/* fetch cannot report how far a file is, so this uses the older way. */
+function sendFile(path: string, file: File, onProgress: (pct: number) => void): Promise<any> {
   return new Promise((ok, no) => {
     const x = new XMLHttpRequest(), f = new FormData(); f.append('file', file); x.open('POST', `${API}/v1${path}`); x.withCredentials = true; x.setRequestHeader('x-client', 'web'); x.responseType = 'json'
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100))

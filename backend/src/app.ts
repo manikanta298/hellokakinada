@@ -47,6 +47,11 @@ app.use('/docs', express.static(ui, { index: false }))
 }
 app.use('/v1', (_q, res, next) => { res.set('cache-control', 'no-store'); next() }, authenticate, api)
 app.use((_q, _r, next) => next(new ApiError(404, 'NOT_FOUND', 'There is nothing at this address.')))
+/* A refusal while a file is still on its way makes the browser say that the connection broke, and the real reason is lost. So the rest is read and thrown away first, within limits. */
+app.use((e: any, req: Request, _r: Response, next: NextFunction) => {
+  if (req.readableEnded || req.destroyed || !/^multipart\//i.test(req.get('content-type') ?? '') || Number(req.get('content-length') ?? 0) > 120 * 1024 * 1024) return next(e)
+  let done = false; const go = () => { if (!done) { done = true; clearTimeout(t); next(e) } }, t = setTimeout(go, 60_000); req.once('end', go).once('close', go).once('error', go); req.resume()
+})
 app.use((e: any, req: Request, res: Response, _n: NextFunction) => {
   if (e instanceof ApiError && e.code === 'BAD_SIGNATURE') void security('BAD_SIGNATURE', req, req.path)
   if (e instanceof ApiError && e.code === 'FORBIDDEN' && req.auth?.kind === 'ADMIN') void security('DENIED', req, `${req.auth.user.name}: ${req.method} ${req.path}`, req.auth.user.id)
