@@ -110,6 +110,10 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - **Media Gallery:** `backend/src/modules/gallery.ts`. Lists every record in `Media` and `Resume`; "Check now" compares with the storage itself. Reading needs `media.read`, deleting `media.delete`, resumes also `leads.read`. A file in use needs a second yes; files in ads and content pages must be replaced there first. The job `media.remove` retries a failed removal.
 - **Uploader:** stored for every new upload (`uploaderId`, `uploadedAs`, `originalName`). `Media.ownerId` moves with the listing, so older files show an uploader only where records prove it; the rest say "Unknown uploader". Never guess.
 
+## Phone alerts (28 Dec 2026)
+- The owner wants alerts in the phone's notification bar, not in the mailbox. The app connects the phone by itself after sign-in and at every start (`app/lib/push.ts`, channel `alerts`, high importance). Email goes only to people without the app, when the phone could not be reached, and for payments (`backend/src/lib/notify.ts`). Signing out disconnects the phone.
+- A phone belongs to the account signed in on it. Staff messages go to the staff account.
+
 ## Security and load balancing (28 Dec 2026)
 - **Guard:** `backend/src/lib/guard.ts` runs before everything: shut-out addresses, attack-tool addresses, 3,000 requests a minute per address, “Visitors can only look”. What was tried is in `SecurityEvent`, addresses in `BlockedIp`. Alerts go by email and in the panel to staff with `audit.read`.
 - **Security page** in the admin panel: last 24 hours, staff signed in, sign out all staff, visitors can only look, shut out an address.

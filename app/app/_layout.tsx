@@ -11,7 +11,7 @@ import { Intro } from '@/components/intro'
 import { C, F } from '@/components/ui'
 import { AppState } from '@/lib/state'
 Splash.preventAutoHideAsync().catch(() => {})
-if (Platform.OS !== 'web') Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }) })
+if (Platform.OS !== 'web') Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) })
 /* Links inside notifications are website paths; this maps them to screens. */
 const screen = (l?: string) => { const m = l?.match(/^\/listing\/([^/]+)/); return m ? `/listing/${m[1]}` : l?.includes('leads') ? '/leads' : l?.includes('payments') ? '/payments' : l?.includes('messages') ? (l.match(/with=([\w-]+)/) ? `/talk/${l.match(/with=([\w-]+)/)![1]}` : '/messages') : l?.startsWith('/search') ? `/search?t=${Date.now()}&${l.split('?')[1] ?? ''}` : l?.includes('listings') ? '/my-listings' : '/notifications' }
 export default function Root() {
