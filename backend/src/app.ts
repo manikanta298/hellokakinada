@@ -23,6 +23,7 @@ import './modules/owner.ts'
 import './modules/oldsite.ts'
 import './modules/security.ts'
 import './modules/claims.ts'
+import './modules/safety.ts'
 import { burst } from './jobs.ts'
 import { safeEqual } from './lib/crypto.ts'
 export const app = express()

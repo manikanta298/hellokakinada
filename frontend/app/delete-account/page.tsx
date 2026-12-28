@@ -1,0 +1,10 @@
+import Link from 'next/link'
+import { meta } from '@/lib/server'
+export const metadata = { title: 'Delete your account', description: 'How to delete your Hello Kakinada account and the details kept with it.', alternates: { canonical: '/delete-account/' } }
+/* Google Play links to this page, so it must work for someone who no longer has the app. */
+export default async function P() { const { site: s } = await meta(); return <div className="wrap prose-hk py-8"><h1>Delete your Hello Kakinada account</h1><p>You can delete your account here on the website or in the Hello Kakinada app. It happens at once and cannot be undone.</p>
+  <h2>On the website</h2><ol><li>Sign in with your mobile number or email.</li><li>Open Settings and choose “Delete my account”.</li><li>Confirm.</li></ol><p><Link className="btn no-underline! text-white!" href="/login/?next=/dashboard/settings/">Sign in and open Settings</Link></p>
+  <h2>In the app</h2><p>Open Account, then “Profile and security”, and choose “Delete my account”.</p>
+  <h2>If you cannot sign in</h2><p>Use <Link href="/forgot/">Forgot password</Link> to get back in.{s.supportEmail && <> If that does not work, write to <a href={`mailto:${s.supportEmail}?subject=Delete%20my%20account`}>{s.supportEmail}</a> from the email address of your account.</>}</p>
+  <h2>What is deleted</h2><ul><li>Your name, mobile number, email, password and profile</li><li>The photos and videos you uploaded</li><li>Messages you sent, saved listings and searches, and alerts</li><li>Your name, number and message in enquiries you sent while signed in, and any resume with them</li></ul><p>Your listings are taken off the website and app, and the contact details on them are erased.</p>
+  <h2>What is kept</h2><ul><li>Payment records, because tax law requires them. They are no longer linked to your name.</li><li>Your mobile number on a “do not message” list, so that we never write to it again on WhatsApp</li><li>Reviews you wrote, shown as “Deleted user”</li></ul></div> }

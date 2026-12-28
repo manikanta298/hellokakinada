@@ -7,6 +7,7 @@ import { notify } from '../lib/notify.ts'
 import { hit } from '../lib/ratelimit.ts'
 import { setting } from '../lib/settings.ts'
 import { addDays, istDay } from '../lib/util.ts'
+import { blockedBetween, blockedBy } from './safety.ts'
 import { AREAS, publicWhere, SearchQuery, searchWhere } from './listings.ts'
 
 // ───────────── Dashboards by role ─────────────
@@ -44,19 +45,21 @@ route('put', '/me/reviews/:id/reply', { tag: 'dashboard', summary: 'Answer a rev
 /* A conversation always starts from a published listing, so members cannot be messaged out of the blue. */
 const between = (a: string, b: string): Prisma.MessageWhereInput => ({ OR: [{ senderId: a, recipientId: b }, { senderId: b, recipientId: a }] })
 route('get', '/me/messages', { tag: 'messages', summary: 'My conversations, newest first', access: 'user', async handler({ user }) {
-  const rows = await db.message.findMany({ where: { OR: [{ senderId: user.id }, { recipientId: user.id }] }, orderBy: { createdAt: 'desc' }, take: 2000, include: { listing: { select: { title: true, slug: true } } } }), t = new Map<string, any>()
+  const out = await blockedBy(user.id), rows = await db.message.findMany({ where: { OR: [{ senderId: user.id, recipientId: { notIn: out } }, { recipientId: user.id, senderId: { notIn: out } }] }, orderBy: { createdAt: 'desc' }, take: 2000, include: { listing: { select: { title: true, slug: true } } } }), t = new Map<string, any>()
   for (const m of rows) { const who = m.senderId === user.id ? m.recipientId : m.senderId, x = t.get(who) ?? { userId: who, last: { body: m.body.slice(0, 140), at: m.createdAt, mine: m.senderId === user.id }, listing: null, unread: 0 }; x.listing ??= m.listing; if (m.recipientId === user.id && !m.readAt) x.unread++; t.set(who, x) }
   const names = new Map((await db.user.findMany({ where: { id: { in: [...t.keys()] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name])); return [...t.values()].map((x) => ({ ...x, name: names.get(x.userId) ?? 'Member' }))
 } })
 route('get', '/me/messages/:userId', { tag: 'messages', summary: 'One conversation; opening it marks it as read', access: 'user', query: Page, async handler({ params, query, user }) {
   const where = between(user.id, params.userId), [i, t, who] = await Promise.all([db.message.findMany({ where, orderBy: { createdAt: 'desc' }, ...skip(query), include: { listing: { select: { id: true, title: true, slug: true } } } }), db.message.count({ where }), db.user.findUnique({ where: { id: params.userId }, select: { name: true } })]); if (!t) throw notFound('Conversation')
   await db.message.updateMany({ where: { senderId: params.userId, recipientId: user.id, readAt: null }, data: { readAt: new Date() } })
-  return { ...paged(i.map((m) => ({ id: m.id, body: m.body, mine: m.senderId === user.id, readAt: m.readAt, createdAt: m.createdAt, listing: m.listing })), t, query), name: who?.name ?? 'Member' }
+  return { ...paged(i.map((m) => ({ id: m.id, body: m.body, mine: m.senderId === user.id, readAt: m.readAt, createdAt: m.createdAt, listing: m.listing })), t, query), name: who?.name ?? 'Member', blocked: (await blockedBy(user.id)).includes(params.userId) }
 } })
 route('post', '/me/messages', { tag: 'messages', summary: 'Write to a listing owner, or answer someone who wrote', access: 'user', status: 201, body: z.object({ listingId: z.string().optional(), userId: z.string().optional(), body: z.string().trim().min(1, 'Write a message.').max(4000) }), async handler({ body, user }) {
   await hit(`msg:${user.id}`, 60, 3600, 'You are sending messages very quickly. Please wait a little.'); let to = body.userId, listingId: string | null = null
   if (body.listingId && !to) { const l = await db.listing.findFirst({ where: { id: body.listingId, ...publicWhere() }, select: { id: true, ownerId: true } }); if (!l) throw notFound('Listing'); to = l.ownerId; listingId = l.id } else if (!to || !(await db.message.findFirst({ where: between(user.id, to) }))) throw notFound('Conversation')
   if (to === user.id) throw bad('SELF', 'This is your own listing.'); if (!(await db.user.findFirst({ where: { id: to, status: 'ACTIVE' } }))) throw bad('GONE', 'This member can no longer be messaged.')
+  /* The same answer whoever did the blocking, except to the one who did it. */
+  if ((await blockedBy(user.id)).includes(to)) throw bad('BLOCKED', 'You have blocked this member. Unblock them to write.'); if (await blockedBetween(user.id, to)) throw bad('GONE', 'This member can no longer be messaged.')
   const m = await db.message.create({ data: { senderId: user.id, recipientId: to, listingId, body: body.body } })
   /* One notice per ten minutes of a conversation, not one per line. */
   await notify({ userId: to, type: 'MESSAGE', title: `Message from ${user.name}`, body: body.body.slice(0, 140), link: `/dashboard/messages/?with=${user.id}`, dedupeKey: `msg:${user.id}:${to}:${Math.floor(Date.now() / 600_000)}` })

@@ -1,0 +1,23 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { call, close, db, published, reset, staff, user } from './helpers.ts'
+let boss: any
+before(async () => { await reset(); boss = await staff() }); after(close)
+test('blocking stops messages and enquiries both ways, hides the listings, and can be undone', async () => {
+  const o = await user('Shop Owner'), v = await user('Visitor'), x = await user('Someone'), l = await published(o.token, boss.admin), w = async (t: any, b: any) => call('POST', '/me/messages', b, t)
+  assert.equal((await w(v, { listingId: l.id, body: 'Is it open?' })).status, 201); assert.equal((await call('PUT', `/me/blocks/${v.id}`, undefined, o)).status, 204); assert.equal((await call('PUT', `/me/blocks/${v.id}`, undefined, o)).status, 204, 'twice is fine')
+  assert.equal((await w(v, { listingId: l.id, body: 'Hello?' })).body.error.code, 'GONE'); assert.equal((await w(o, { userId: v.id, body: 'Hi' })).body.error.code, 'BLOCKED'); assert.equal((await call('GET', '/me/messages', undefined, o)).body.length, 0); assert.equal((await call('GET', `/me/messages/${v.id}`, undefined, o)).body.blocked, true); assert.equal((await call('GET', `/me/messages/${o.id}`, undefined, v)).body.blocked, false, 'the other one is not told')
+  assert.equal((await call('POST', `/listings/${l.id}/leads`, { type: 'ENQUIRY', visitorKey: 'visitor-key-0001', source: 'web', name: 'Visitor', phone: v.mobile, consent: true }, v)).body.error.code, 'GONE')
+  const slug = (await db.user.findUniqueOrThrow({ where: { id: o.id } })).slug; assert.equal((await call('PUT', `/me/blocks/${slug}`, undefined, x)).status, 204, 'by profile address'); assert.equal((await call('GET', '/listings', undefined, x)).body.items.some((i: any) => i.id === l.id), false); assert.equal((await call('GET', '/listings')).body.items.some((i: any) => i.id === l.id), true)
+  assert.equal((await call('GET', '/me/blocks', undefined, o)).body[0].userId, v.id); assert.equal((await call('DELETE', `/me/blocks/${v.id}`, undefined, o)).status, 204); assert.equal((await w(v, { listingId: l.id, body: 'Thank you' })).status, 201)
+  assert.equal((await call('PUT', `/me/blocks/${o.id}`, undefined, o)).status, 400); assert.equal((await call('PUT', `/me/blocks/${o.id}`)).status, 401); assert.equal((await call('PUT', '/me/blocks/nobody', undefined, o)).status, 404)
+})
+test('a report about a member reaches staff, and only staff', async () => {
+  const a = await user('Reporter'), b = await user('Bad One'); assert.equal((await call('POST', `/members/${b.id}/report`, { reason: 'Rude' }, a)).status, 422); assert.equal((await call('POST', `/members/${b.id}/report`, { reason: 'Harm to a child', details: 'See the chat' }, a)).status, 201)
+  const r = (await call('GET', '/admin/user-reports', undefined, boss)).body; assert.equal(r.total, 1); assert.equal(r.items[0].user.name, 'Bad One'); assert.equal((await call('GET', '/admin/user-reports', undefined, a)).status, 401); assert.equal((await call('POST', `/admin/user-reports/${r.items[0].id}/resolve`, undefined, boss)).status, 204); assert.equal((await call('GET', '/admin/user-reports', undefined, boss)).body.total, 0)
+})
+test('nobody can join without accepting the terms', async () => { const { otp, newMobile, pt } = await import('./helpers.ts'), b = { ticket: await otp(newMobile(), 'REGISTER'), name: 'No Tick', password: 'a-good-password', profileTypeId: await pt('student') }; for (const terms of [undefined, false]) assert.ok((await call('POST', '/auth/register', { ...b, terms })).body.error.details?.fields?.terms); const r = await call('POST', '/auth/register', { ...b, terms: true }); assert.equal(r.status, 201); assert.ok((await db.user.findUniqueOrThrow({ where: { id: r.body.user.id } })).termsAcceptedAt) })
+test('deleting an account takes private messages, photos and the profile address with it', async () => {
+  const o = await user('Leaving Person'), v = await user('Stays'), l = await published(o.token, boss.admin); await call('POST', '/me/messages', { listingId: l.id, body: 'Hello' }, v); await call('POST', '/me/messages', { userId: v.id, body: 'My private address' }, o); await db.media.create({ data: { ownerId: o.id, key: 'gone/x.webp', thumbKey: 'gone/x-t.webp', mime: 'image/webp', bytes: 1 } })
+  assert.equal((await call('DELETE', '/me', { confirm: 'DELETE' }, o)).status, 204); assert.equal(await db.message.count({ where: { senderId: o.id } }), 0); assert.equal(await db.message.count({ where: { senderId: v.id } }), 1); assert.equal(await db.media.count({ where: { ownerId: o.id } }), 0); const u = await db.user.findUniqueOrThrow({ where: { id: o.id } }); assert.equal(u.mobile, null); assert.doesNotMatch(u.slug, /leaving/)
+})

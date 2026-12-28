@@ -114,3 +114,11 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - `/docs` and `/v1/openapi.json` are closed in production unless `API_DOCS=1`.
 - Moving and several copies: `docs/MOVE.md`, `deploy/`.
 - **Shop claims** (28 Dec 2026): `backend/src/modules/claims.ts`. A business or service listing that belongs to a staff account shows “Is this your business?”. A member asks, staff decide under Shop claims, and the listing with its photos moves to the member. Never automatic: a matching number is only a hint while codes go by email.
+
+## Play Store preparation (28 Dec 2026)
+- **Block and report a member:** `backend/src/modules/safety.ts`, shown on conversations, public profiles and app listings. A block stops messages and signed-in enquiries both ways and hides the member's listings from the blocker in lists that are read while signed in (the app). Reports reach staff under Reviews and reports.
+- **Terms:** nobody can register without `terms: true`; the day is kept in `User.termsAcceptedAt`. App builds up to 7 cannot register new members any more.
+- **Account deletion** now also removes messages sent, uploaded photos and videos, saved searches, claims and blocks, and the profile address. Public page: `/delete-account/` (the link for the Data safety form).
+- **The app never links to paid plans.** Terms, privacy and contact open inside the app (`app/app/page/[slug].tsx`), from the admin panel's pages `terms-conditions` and `privacy-policy`.
+- Decisions: the owner's own personal Play account (12 testers for 14 days), one Gmail for Play, Firebase and Expo. App ID `in.hellokakinada.app`.
+- Still needed: owner's approval of the privacy and terms drafts, support phone and email, Firebase project, demo login for Google's reviewers, removal of sample listings, `api.hellokakinada.in` (needs his OK).

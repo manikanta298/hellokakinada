@@ -6,7 +6,7 @@ import { call, close, db, newMobile, otp, outbox, pt, reset, skipCooldown, staff
 const { googleVerifier } = await import('../src/modules/auth.ts')
 before(reset); after(close)
 test('registration is impossible without a verified mobile OTP', async () => {
-  const b = { name: 'No Otp', password: 'a-good-password', profileTypeId: await pt('student') }
+  const b = { name: 'No Otp', password: 'a-good-password', profileTypeId: await pt('student'), terms: true }
   assert.equal((await call('POST', '/auth/register', b)).status, 422)
   assert.equal((await call('POST', '/auth/register', { ...b, ticket: 'made-up' })).body.error.code, 'MOBILE_NOT_VERIFIED')
   const m = newMobile(), a = await call('POST', '/auth/otp/request', { mobile: m, purpose: 'REGISTER' })
@@ -14,12 +14,12 @@ test('registration is impossible without a verified mobile OTP', async () => {
   await skipCooldown(); assert.equal((await call('POST', '/auth/register', { ...b, ticket: await otp(newMobile(), 'LINK_MOBILE') })).body.error.code, 'MOBILE_NOT_VERIFIED', 'a ticket for another purpose is refused')
 })
 test('a ticket works once and one mobile makes one account', async () => {
-  const m = newMobile(), ticket = await otp(m, 'REGISTER'), b = { ticket, name: 'Once Only', password: 'a-good-password', profileTypeId: await pt('student') }
+  const m = newMobile(), ticket = await otp(m, 'REGISTER'), b = { ticket, name: 'Once Only', password: 'a-good-password', profileTypeId: await pt('student'), terms: true }
   assert.equal((await call('POST', '/auth/register', b)).status, 201); assert.notEqual((await call('POST', '/auth/register', b)).status, 201)
   await skipCooldown(); assert.equal((await call('POST', '/auth/register', { ...b, ticket: await otp('0' + m.slice(3), 'REGISTER') })).body.error.code, 'ACCOUNT_EXISTS')
 })
 test('two sign-ups racing on one ticket create one account', async () => {
-  const b = { ticket: await otp(newMobile(), 'REGISTER'), name: 'Racer', password: 'a-good-password', profileTypeId: await pt('student') }
+  const b = { ticket: await otp(newMobile(), 'REGISTER'), name: 'Racer', password: 'a-good-password', profileTypeId: await pt('student'), terms: true }
   const r = await Promise.all([1, 2, 3].map(() => call('POST', '/auth/register', b))); assert.equal(r.filter((x) => x.status === 201).length, 1)
 })
 test('OTP: wrong codes run out, cooldown and expiry hold, nothing is stored in plain text', async () => {
@@ -54,7 +54,7 @@ test('older WordPress accounts keep their password but must verify a mobile', as
 test('Google sign-in still needs a mobile OTP and never captures an unproven email', async () => {
   googleVerifier.verify = async (t) => JSON.parse(t); const g = (o: object) => call('POST', '/auth/google', { idToken: JSON.stringify({ sub: 'g1', email: 'new@example.com', emailVerified: true, name: 'G', ...o }) })
   const a = await g({}); assert.equal(a.body.registrationRequired, true); assert.equal(a.body.token, undefined)
-  const b = { googleTicket: a.body.googleTicket, name: 'Google User', profileTypeId: await pt('student') }; assert.equal((await call('POST', '/auth/register', { ...b, ticket: 'none' })).body.error.code, 'MOBILE_NOT_VERIFIED'); assert.equal((await call('POST', '/auth/register', { ...b, ticket: await otp(newMobile(), 'REGISTER') })).status, 201); assert.ok((await g({})).body.token)
+  const b = { googleTicket: a.body.googleTicket, name: 'Google User', profileTypeId: await pt('student'), terms: true }; assert.equal((await call('POST', '/auth/register', { ...b, ticket: 'none' })).body.error.code, 'MOBILE_NOT_VERIFIED'); assert.equal((await call('POST', '/auth/register', { ...b, ticket: await otp(newMobile(), 'REGISTER') })).status, 201); assert.ok((await g({})).body.token)
   await db.user.create({ data: { name: 'Squatter', email: 'victim@example.com', slug: 'squatter' } }); assert.equal((await g({ sub: 'g2', email: 'victim@example.com' })).body.error.code, 'LINK_REQUIRED')
 })
 test('cookies: httpOnly, and a change from another website is refused', async () => {

@@ -1,3 +1,4 @@
+import { storage } from '../providers/storage.ts'
 import { OAuth2Client } from 'google-auth-library'
 import { z } from 'zod'
 import { env, isProd } from '../config.ts'
@@ -77,7 +78,7 @@ route('post', '/auth/otp/verify', { tag, summary: 'Check an OTP and receive a on
   return { ticket: r.ticket, accountExists: (await numberHolder(r)).taken || !!(r.email && (await db.user.findUnique({ where: { email: r.email } }))) }
 } })
 route('post', '/auth/register', { tag, summary: 'Create an account (needs a verified mobile ticket)', access: 'public', status: 201,
-  body: z.object({ ticket: z.string(), name: Name, password: Password.optional(), email: Email.optional(), profileTypeId: z.string().min(1, 'Choose a profile type.'), locationId: z.string().optional(), googleTicket: z.string().optional() }),
+  body: z.object({ ticket: z.string(), name: Name, password: Password.optional(), email: Email.optional(), profileTypeId: z.string().min(1, 'Choose a profile type.'), locationId: z.string().optional(), googleTicket: z.string().optional(), terms: z.literal(true, 'Please accept the terms and privacy policy.') }),
   async handler({ req, res, body }) {
     if (!body.password && !body.googleTicket) throw new ApiError(422, 'VALIDATION', 'Please check the highlighted fields.', { fields: { password: 'Choose a password.' } })
     const pt = await db.profileType.findFirst({ where: { id: body.profileTypeId, active: true } }); if (!pt) throw bad('PROFILE_TYPE', 'Choose a profile type from the list.')
@@ -88,7 +89,7 @@ route('post', '/auth/register', { tag, summary: 'Create an account (needs a veri
     if (body.email && !p.email && !body.googleTicket && (await db.user.findUnique({ where: { email: body.email } }))) throw conflict('EMAIL_TAKEN', 'This email address is already used by another account.')
     await useTicket(body.ticket, 'REGISTER'); await holder.release()
     const g = body.googleTicket ? await takeTicket<{ sub: string; email: string }>(body.googleTicket, 'google') : null
-    const user = await db.user.create({ data: { name: body.name, mobile, mobileVerifiedAt: p.email ? null : new Date(), email: g?.email ?? p.email ?? body.email, emailVerifiedAt: g || p.email ? new Date() : null, googleSub: g?.sub, passwordHash: body.password ? await hashPassword(body.password) : null, primaryProfileTypeId: pt.id, locationId: body.locationId, slug: await uniqueSlug(body.name, (slug) => db.user.findUnique({ where: { slug } })) } })
+    const user = await db.user.create({ data: { name: body.name, mobile, termsAcceptedAt: new Date(), mobileVerifiedAt: p.email ? null : new Date(), email: g?.email ?? p.email ?? body.email, emailVerifiedAt: g || p.email ? new Date() : null, googleSub: g?.sub, passwordHash: body.password ? await hashPassword(body.password) : null, primaryProfileTypeId: pt.id, locationId: body.locationId, slug: await uniqueSlug(body.name, (slug) => db.user.findUnique({ where: { slug } })) } })
     await linkContact(user.id)
     return { user: await me(user.id), ...(await startSession(req, res, user.id, 'USER')) }
   } })
@@ -173,15 +174,20 @@ route('get', '/me/sessions', { summary: 'Where I am signed in', access: 'user', 
 route('delete', '/me/sessions/:id', { summary: 'Sign out one device', access: 'user', async handler({ params, user }) { await db.session.deleteMany({ where: { id: params.id, userId: user.id } }) } })
 route('delete', '/me', { summary: 'Delete my account and personal details', access: 'user', body: z.object({ confirm: z.literal('DELETE') }), async handler({ req, res, user }) {
   if (user.adminRoleId) throw bad('STAFF_ACCOUNT', 'Ask an administrator to remove your staff role first.')
+  const files = await db.media.findMany({ where: { ownerId: user.id, diaryMedia: null }, select: { id: true, key: true, thumbKey: true } }), ids = files.map((f) => f.id)
   await db.$transaction(async (tx) => {
     await tx.listing.updateMany({ where: { ownerId: user.id }, data: { status: 'ARCHIVED', phone: null, whatsapp: null, email: null, contactName: null, address: null } })
     /* Payment and consent records stay for legal reasons, detached from the person's profile. */
     await tx.waContact.updateMany({ where: { userId: user.id }, data: { userId: null, name: null } })
     if (user.mobile) await tx.waSuppression.createMany({ data: [{ phone: user.mobile, reason: 'ACCOUNT_DELETED', source: 'account' }], skipDuplicates: true })
     await tx.lead.updateMany({ where: { userId: user.id }, data: { name: null, phone: null, message: null, userId: null, anonymisedAt: new Date() } })
+    /* What they wrote privately and their photos go too: a deleted account must not leave personal things behind. */
+    await tx.message.deleteMany({ where: { senderId: user.id } }); await tx.savedSearch.deleteMany({ where: { userId: user.id } }); await tx.listingClaim.deleteMany({ where: { userId: user.id } }); await tx.userBlock.deleteMany({ where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] } })
+    await tx.listingImage.deleteMany({ where: { mediaId: { in: ids } } }); await tx.media.deleteMany({ where: { id: { in: ids } } })
     await tx.pushToken.deleteMany({ where: { userId: user.id } }); await tx.favourite.deleteMany({ where: { userId: user.id } }); await tx.notification.deleteMany({ where: { userId: user.id } }); await tx.session.deleteMany({ where: { userId: user.id } })
-    await tx.user.update({ where: { id: user.id }, data: { status: 'DELETED', name: 'Deleted user', mobile: null, mobileVerifiedAt: null, email: null, passwordHash: null, googleSub: null, bio: null, locationId: null } })
+    await tx.user.update({ where: { id: user.id }, data: { status: 'DELETED', name: 'Deleted user', slug: `deleted-${user.id}`, mobile: null, mobileVerifiedAt: null, email: null, passwordHash: null, googleSub: null, bio: null, locationId: null } })
   })
+  for (const f of files) for (const k of [f.key, f.thumbKey]) if (k) await storage.remove(k).catch((e) => console.error('[media] file not removed', k, e.message))
   await audit(req, 'account.delete', 'User', user.id); clearSession(res, 'USER')
 } })
 route('get', '/me/notifications', { summary: 'My notifications', access: 'user', handler: ({ user }) => db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 100 }) })

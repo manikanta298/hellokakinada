@@ -6,7 +6,7 @@ const mode = (m: string) => { (env as any).OTP_PROVIDER = m }
 before(reset); after(close); beforeEach(async () => { mode('email'); await skipCooldown() }); afterEach(() => mode('console'))
 let n = 0; const newEmail = () => `person${++n}@example.com`
 async function ticket(body: object) { const a = await call('POST', '/auth/otp/request', body); assert.equal(a.status, 200, JSON.stringify(a.body)); const v = await call('POST', '/auth/otp/verify', { challengeId: a.body.challengeId, code: outbox.at(-1)!.code }); assert.equal(v.status, 200); return v.body as { ticket: string; accountExists: boolean } }
-async function join(mobile = newMobile(), email = newEmail()) { const t = await ticket({ mobile, email, purpose: 'REGISTER' }), r = await call('POST', '/auth/register', { ticket: t.ticket, name: 'Mail User', password: 'a-good-password', profileTypeId: await pt('student') }); assert.equal(r.status, 201, JSON.stringify(r.body)); return { id: r.body.user.id as string, token: r.body.token as string, mobile, email, me: r.body.user } }
+async function join(mobile = newMobile(), email = newEmail()) { const t = await ticket({ mobile, email, purpose: 'REGISTER' }), r = await call('POST', '/auth/register', { ticket: t.ticket, name: 'Mail User', password: 'a-good-password', profileTypeId: await pt('student'), terms: true }); assert.equal(r.status, 201, JSON.stringify(r.body)); return { id: r.body.user.id as string, token: r.body.token as string, mobile, email, me: r.body.user } }
 const pw = 'a-good-password'
 test('register by email: both details are needed, the email is proven and the mobile is not', async () => {
   assert.equal((await call('GET', '/auth/options')).body.channel, 'email')
@@ -19,7 +19,7 @@ test('register by email: both details are needed, the email is proven and the mo
 test('a used mobile or email cannot open a second account', async () => {
   const u = await join(); await skipCooldown(); assert.equal((await ticket({ mobile: u.mobile, email: newEmail(), purpose: 'REGISTER' })).accountExists, true); await skipCooldown()
   const t = await ticket({ mobile: newMobile(), email: u.email, purpose: 'REGISTER' }); assert.equal(t.accountExists, true)
-  assert.equal((await call('POST', '/auth/register', { ticket: t.ticket, name: 'Second', password: pw, profileTypeId: await pt('student') })).body.error.code, 'ACCOUNT_EXISTS')
+  assert.equal((await call('POST', '/auth/register', { ticket: t.ticket, name: 'Second', password: pw, profileTypeId: await pt('student'), terms: true })).body.error.code, 'ACCOUNT_EXISTS')
 })
 test('sign in and reset by email code, by mobile or address, without revealing accounts', async () => {
   const u = await join()
@@ -50,7 +50,7 @@ test('when SMS starts, each person proves the number once at the next sign-in', 
 })
 test('when SMS starts, the real owner takes back a number someone else typed; a proven number is safe', async () => {
   const wrong = await join(); mode('console'); await skipCooldown()
-  const t = await ticket({ mobile: wrong.mobile, purpose: 'REGISTER' }); assert.equal(t.accountExists, false); const r = await call('POST', '/auth/register', { ticket: t.ticket, name: 'Real Owner', password: pw, profileTypeId: await pt('student') }); assert.equal(r.status, 201, JSON.stringify(r.body)); assert.notEqual(r.body.user.id, wrong.id)
+  const t = await ticket({ mobile: wrong.mobile, purpose: 'REGISTER' }); assert.equal(t.accountExists, false); const r = await call('POST', '/auth/register', { ticket: t.ticket, name: 'Real Owner', password: pw, profileTypeId: await pt('student'), terms: true }); assert.equal(r.status, 201, JSON.stringify(r.body)); assert.notEqual(r.body.user.id, wrong.id)
   assert.equal((await db.user.findUniqueOrThrow({ where: { id: wrong.id } })).mobile, null); mode('email'); await skipCooldown()
   assert.equal((await ticket({ mobile: wrong.mobile, email: newEmail(), purpose: 'REGISTER' })).accountExists, true)
 })

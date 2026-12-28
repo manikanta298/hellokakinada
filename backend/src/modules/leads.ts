@@ -1,4 +1,5 @@
 import multer from 'multer'
+import { blockedBetween } from './safety.ts'
 import { z } from 'zod'
 import type { Engagement } from '../generated/enums.ts'
 import { audit } from '../lib/audit.ts'
@@ -45,6 +46,7 @@ route('post', '/listings/:id/leads', { before: [withResume], tag: 'leads', summa
   await hit(`lead:${req.ip}`, 20, 3600); const l = await live(params.id), phone = mobile(body.phone), c = await setting('lead'), file = req.file
   if (file && body.type !== 'JOB_APPLICATION') throw bad('RESUME', 'A resume can only be sent with a job application.')
   const mime = file && resumeType(file.buffer, file.originalname, file.mimetype); if (file && !mime) throw bad('RESUME', 'Upload the resume as a PDF, DOC or DOCX file.')
+  if (req.auth && (await blockedBetween(req.auth.user.id, l.ownerId))) throw bad('GONE', 'You cannot send an enquiry to this member.')
   await hit(`lead:${phone}:${l.id}`, 3, 86400, 'You have already contacted this listing today.')
   const v = await db.listingVisitor.findUnique({ where: { listingId_visitorKey: { listingId: l.id, visitorKey: body.visitorKey } } })
   const lead = await db.$transaction(async (tx) => {

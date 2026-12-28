@@ -63,13 +63,15 @@ export async function searchWhere(q: z.infer<typeof Search>) {
     ...((q.minPrice != null || q.maxPrice != null) && { pricePaise: { ...(q.minPrice != null && { gte: BigInt(Math.round(q.minPrice * 100)) }), ...(q.maxPrice != null && { lte: BigInt(Math.round(q.maxPrice * 100)) }) } }) }
   return where
 }
-export async function search(q: z.infer<typeof Search>) {
+export async function search(q: z.infer<typeof Search>, me?: string) {
   const where = await searchWhere(q)
+  /* Someone who is signed in does not see the listings of members they blocked. */
+  if (me) where.NOT = { owner: { blockedBy: { some: { blockerId: me } } } }
   const orderBy: Prisma.ListingOrderByWithRelationInput[] = { recent: [{ featuredUntil: 'desc' as const }, { publishedAt: 'desc' as const }], title: [{ title: 'asc' as const }], rating: [{ ratingAvg: 'desc' as const }, { ratingCount: 'desc' as const }], 'price-asc': [{ pricePaise: 'asc' as const }], 'price-desc': [{ pricePaise: 'desc' as const }] }[q.sort]
   const [items, total, free, cfg] = await Promise.all([db.listing.findMany({ where, orderBy: [...orderBy, { id: q.sort === 'recent' ? ('desc' as const) : ('asc' as const) }], ...skip(q), include: listingInclude() }), db.listing.count({ where }), freeBenefits(), setting('listing')])
   return paged(items.map((l) => view(l, { free, phonePublic: cfg.phoneVisibility === 'PUBLIC' })), total, q)
 }
-route('get', '/listings', { summary: 'Search published listings', access: 'public', query: Search, handler: ({ query }) => search(query) })
+route('get', '/listings', { summary: 'Search published listings', access: 'public', query: Search, handler: ({ query, req }) => search(query, req.auth?.user.id) })
 route('get', '/listings/suggest', { summary: 'Search suggestions', access: 'public', query: z.object({ q: z.string().trim().min(2).max(60) }), async handler({ query }) {
   const [categories, listings, locations] = await Promise.all([db.category.findMany({ where: { active: true, name: { contains: like(query.q) } }, take: 4, select: { name: true, slug: true } }), db.listing.findMany({ where: { ...publicWhere(), title: { contains: like(query.q) } }, take: 5, select: { title: true, slug: true } }), db.location.findMany({ where: { active: true, name: { contains: like(query.q) } }, take: 3, select: { name: true, slug: true } })])
   return { categories, listings, locations }
