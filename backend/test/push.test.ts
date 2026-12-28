@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { call, close, db, reset, user } from './helpers.ts'
-import { handlers, workInside } from '../src/jobs.ts'
+import { burst, handlers, lockConnection, workInside } from '../src/jobs.ts'
 import { notify } from '../src/lib/notify.ts'
 import { runNext } from '../src/lib/queue.ts'
 const real = globalThis.fetch, sent: any[] = []; let ticket: any = { status: 'ok', id: 'T1' }, receipt: any = { status: 'ok' }
@@ -23,4 +23,8 @@ test('a refusal by Google is written down, and a phone without the app is forgot
 test('the API sends waiting messages by itself, without cron or a worker', async () => {
   ticket = { status: 'ok', id: 'T2' }; receipt = { status: 'ok' }; const u = await db.user.findFirstOrThrow({ where: { name: 'Phone Owner' } }); await db.pushToken.create({ data: { token: T, userId: u.id, platform: 'android' } })
   const stop = workInside(); try { await notify({ userId: u.id, type: 'LEAD', title: 'By itself', body: 'x' }); for (let i = 0; i < 40 && sent.at(-1).title !== 'By itself'; i++) await new Promise((r) => setTimeout(r, 250)); assert.equal(sent.at(-1).title, 'By itself') } finally { stop() }
+})
+test('a database that closes a quiet connection does not stop the server, and a small question keeps it open', async () => {
+  const kept = await lockConnection(); await kept.query('SET SESSION wait_timeout = 7'); await new Promise((r) => setTimeout(r, 9000)); assert.equal(Number((await kept.query('SELECT 1 x'))[0].x), 1)
+  const [{ id }] = await kept.query('SELECT CONNECTION_ID() id'); await db.$executeRawUnsafe(`KILL ${Number(id)}`); await new Promise((r) => setTimeout(r, 500)); assert.equal((await burst(2000)).ran, true)
 })

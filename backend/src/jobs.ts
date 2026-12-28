@@ -16,10 +16,11 @@ export const handlers: Record<string, Handler> = { 'notification.deliver': deliv
 export const safe = async (n: string, f: () => Promise<unknown>) => { try { return await f() } catch (e: any) { console.error(`[jobs] ${n}: ${e.stack ?? e}`); return false } }
 /* Named database locks keep each kind of work to one runner, however many are started. They need a connection of their own. */
 const u = new URL(env.DATABASE_URL)
-export const lockConnection = () => mariadb.createConnection({ host: u.hostname, port: Number(u.port || 3306), user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), allowPublicKeyRetrieval: ['127.0.0.1', 'localhost'].includes(u.hostname) })
+/* Some hosts close a quiet connection after 20 seconds. A small question every few seconds keeps it, and a break is only noted: without a listener it would stop the whole server. */
+export const lockConnection = async () => { const c = await mariadb.createConnection({ host: u.hostname, port: Number(u.port || 3306), user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), allowPublicKeyRetrieval: ['127.0.0.1', 'localhost'].includes(u.hostname) }); const t = setInterval(() => { c.ping().catch(() => clearInterval(t)) }, 5000).unref(); c.on('error', (e: Error) => { clearInterval(t); console.error(`[jobs] database connection closed: ${e.message}`) }); c.on('end', () => clearInterval(t)); return c }
 /* The database name is part of the lock, so a test copy on the same server never blocks the real one. */
 const lockName = (n: string) => `hk:${u.pathname.slice(1)}:${n}`.slice(0, 64)
-export async function withLock(c: Connection, name: string, f: () => Promise<unknown>) { const [{ got }] = await c.query('SELECT GET_LOCK(?, 0) got', [lockName(name)]); if (Number(got) !== 1) return false; try { await f(); return true } finally { await c.query('SELECT RELEASE_LOCK(?)', [lockName(name)]) } }
+export async function withLock(c: Connection, name: string, f: () => Promise<unknown>) { const [{ got }] = await c.query('SELECT GET_LOCK(?, 0) got', [lockName(name)]); if (Number(got) !== 1) return false; try { await f(); return true } finally { await c.query('SELECT RELEASE_LOCK(?)', [lockName(name)]).catch(() => { /* a closed connection has let go already */ }) } }
 export const beat = async (mode: 'worker' | 'cron') => { const value = { at: new Date().toISOString(), mode }; await db.setting.upsert({ where: { key: 'runtime:worker' }, create: { key: 'runtime:worker', value }, update: { value } }) }
 export const housekeeping = async () => { await maintenance(); await reconcile() }
 /* On shared hosting nothing runs beside the API, so the API does the work itself: waiting messages every few seconds, the rest every minute.
@@ -47,5 +48,5 @@ export async function burst(ms = 50_000) {
       }
     })
     return { ran, ...done }
-  } finally { await c.end() }
+  } finally { await c.end().catch(() => {}) }
 }
