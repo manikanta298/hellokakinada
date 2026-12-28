@@ -1,6 +1,7 @@
 import { env } from '../config.ts'
 import { db, json, type Tx } from './db.ts'
 import { mailer, mailFrom } from './mail.ts'
+import { sendPush } from './push.ts'
 import { enqueue } from './queue.ts'
 export const NOTIFICATION_TYPES = { LISTING: 'Listing approvals and changes', LEAD: 'New enquiries', MESSAGE: 'Messages', PAYMENT: 'Payments and receipts', SUBSCRIPTION: 'Plan expiry reminders', JOB_ALERT: 'Job alerts', LOCAL: 'Local updates' } as const
 export type NotificationType = keyof typeof NOTIFICATION_TYPES | 'SYSTEM'
@@ -16,20 +17,15 @@ export async function deliver({ id }: { id: string }) {
   const n = await db.notification.findUnique({ where: { id }, include: { user: { include: { pushTokens: true, notificationPrefs: true } } } })
   if (!n) return
   const pref = n.user.notificationPrefs.find((p) => p.type === n.type), errors: string[] = []
-  const once = async (channel: string, target: string, send: (() => Promise<void | 'skip'>) | null) => {
+  const once = async (channel: string, target: string, send: ((deliveryId: string) => Promise<void | 'skip'>) | null) => {
     const key = { notificationId_channel_target: { notificationId: id, channel, target } }
     const d = await db.notificationDelivery.upsert({ where: key, create: { notificationId: id, channel, target }, update: {} })
     if (['SENT', 'SKIPPED'].includes(d.status)) return
     if (!send) { await db.notificationDelivery.update({ where: key, data: { status: 'SKIPPED', error: 'Channel is not configured' } }); return }
-    try { const r = await send(); await db.notificationDelivery.update({ where: key, data: r === 'skip' ? { status: 'SKIPPED', error: 'Not subscribed in any browser' } : { status: 'SENT', error: null } }) }
+    try { const r = await send(d.id); await db.notificationDelivery.update({ where: key, data: r === 'skip' ? { status: 'SKIPPED', error: 'Not subscribed in any browser' } : { status: 'SENT', error: null } }) }
     catch (e: any) { errors.push(e.message); await db.notificationDelivery.update({ where: key, data: { status: 'FAILED', error: String(e.message).slice(0, 1000) } }) }
   }
-  if (pref?.push !== false) for (const t of n.user.pushTokens) await once('push', t.token, async () => {
-    const r = await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: t.token, title: n.title, body: n.body, data: { link: n.link } }), signal: AbortSignal.timeout(10_000) })
-    const j: any = await r.json()
-    if (j.data?.details?.error === 'DeviceNotRegistered') { await db.pushToken.deleteMany({ where: { token: t.token } }); return }
-    if (!r.ok || j.data?.status === 'error') throw new Error(j.data?.message ?? `Expo push HTTP ${r.status}`)
-  })
+  if (pref?.push !== false) for (const t of n.user.pushTokens) await once('push', t.token, (deliveryId) => sendPush(t.token, { title: n.title, body: n.body, link: n.link, deliveryId }))
   /* The website's browser push, through the OneSignal account the site already uses. */
   if (env.ONESIGNAL_APP_ID && env.ONESIGNAL_API_KEY && pref?.push !== false) await once('webpush', 'onesignal', async () => {
     const r = await fetch('https://api.onesignal.com/notifications', { method: 'POST', headers: { authorization: `Key ${env.ONESIGNAL_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ app_id: env.ONESIGNAL_APP_ID, target_channel: 'push', include_aliases: { external_id: [n.userId] }, headings: { en: n.title }, contents: { en: n.body }, url: env.WEB_URL + (n.link ?? '/dashboard/notifications/') }), signal: AbortSignal.timeout(10_000) }), j: any = await r.json().catch(() => ({}))

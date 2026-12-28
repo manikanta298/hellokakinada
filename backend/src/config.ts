@@ -22,6 +22,8 @@ const Env = z.object({
   /* Where enquiries are copied: off, webhook (a Google Apps Script web app) or sheets (Google Sheets API with a service account). */
   LEAD_FORWARD_PROVIDER: z.enum(['off', 'webhook', 'sheets']).default('off'), LEAD_WEBHOOK_URL: s, LEAD_WEBHOOK_SECRET: s, GOOGLE_SHEET_ID: s, GOOGLE_SHEET_TAB: z.string().default('Leads'),
   ONESIGNAL_APP_ID: s, ONESIGNAL_API_KEY: s, GOOGLE_SERVICE_ACCOUNT_JSON: s, GA4_PROPERTY_ID: s, MSG91_WEBHOOK_SECRET: s, CRON_SECRET: s, API_DOCS: s,
+  /* 1: the API also does the background work (shared hosting). 0: a separate worker does (Docker, pm2). */
+  JOBS_IN_API: z.enum(['0', '1']).default('1'),
   /* The old WordPress site: see modules/oldsite.ts. Empty once everything is brought over. */
   WP_ROOT: s, WP_DATABASE_URL: s, WP_UPLOADS: s, WP_PREFIX: s, WP_SITE: s,
   /* Only tests change these three. */

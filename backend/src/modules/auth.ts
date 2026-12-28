@@ -9,6 +9,7 @@ import { db, json } from '../lib/db.ts'
 import { ApiError, bad, conflict, notFound } from '../lib/errors.ts'
 import { route } from '../lib/http.ts'
 import { NOTIFICATION_TYPES } from '../lib/notify.ts'
+import { enqueue } from '../lib/queue.ts'
 import { deviceMark, knownDevice, security, strike } from '../lib/guard.ts'
 import { hit } from '../lib/ratelimit.ts'
 import { byEmail } from '../providers/sms.ts'
@@ -194,7 +195,7 @@ route('get', '/me/notifications', { summary: 'My notifications', access: 'user',
 route('post', '/me/notifications/read', { summary: 'Mark notifications as read', access: 'user', body: z.object({ ids: z.array(z.string()).optional() }), async handler({ body, user }) { await db.notification.updateMany({ where: { userId: user.id, readAt: null, ...(body.ids && { id: { in: body.ids } }) }, data: { readAt: new Date() } }) } })
 route('get', '/me/notification-preferences', { summary: 'My notification settings', access: 'user', async handler({ user }) { const p = await db.notificationPreference.findMany({ where: { userId: user.id } }); return Object.entries(NOTIFICATION_TYPES).map(([type, label]) => ({ type, label, push: p.find((x) => x.type === type)?.push ?? true, email: p.find((x) => x.type === type)?.email ?? true })) } })
 route('put', '/me/notification-preferences', { summary: 'Change one notification setting', access: 'user', body: z.object({ type: z.enum(Object.keys(NOTIFICATION_TYPES) as any), push: z.boolean(), email: z.boolean() }), async handler({ body, user }) { const b = body as any; await db.notificationPreference.upsert({ where: { userId_type: { userId: user.id, type: b.type } }, create: { userId: user.id, ...b }, update: { push: b.push, email: b.email } }) } })
-route('post', '/me/push-tokens', { summary: 'Register this phone for push', access: 'user', body: z.object({ token: z.string().regex(/^Expo(nent)?PushToken\[/).max(180), platform: z.enum(['android', 'ios']) }), async handler({ body, user }) { await db.pushToken.upsert({ where: { token: body.token }, create: { ...body, userId: user.id }, update: { userId: user.id, platform: body.platform } }) } })
+route('post', '/me/push-tokens', { summary: 'Register this phone for push', access: 'user', body: z.object({ token: z.string().regex(/^Expo(nent)?PushToken\[/).max(180), platform: z.enum(['android', 'ios']) }), async handler({ body, user }) { await db.pushToken.upsert({ where: { token: body.token }, create: { ...body, userId: user.id }, update: { userId: user.id, platform: body.platform } }); await enqueue('push.hello', { token: body.token }, { uniqueKey: `hello:${body.token}` }) } })
 
 /* Staff: password first, then a code to the registered mobile, or to the proven email while SMS is not ready. */
 route('post', '/admin/auth/login', { tag: 'admin auth', summary: 'Admin sign-in, step 1', access: 'public', body: z.object({ identifier: z.string(), password: z.string().max(200) }), async handler({ req, body }) {

@@ -73,7 +73,7 @@ A local platform for Kakinada District: jobs, houses for rent, property for sale
 1. Set `WEB_URL` on the backend to the website's address. Until then, registering on the website fails.
 2. Register with a real email and see whether the code reaches the inbox.
 3. Put the code in a repository Hostinger can see, and link backend and website to it.
-4. Add the every-minute cron job for `/internal/burst`. It sends notifications and alerts.
+4. Done: the API sends notifications itself; the cron job only keeps it awake.
 5. Deploy the admin panel and set `ADMIN_URL`.
 6. DLT registration, then SMS codes.
 7. Razorpay, photo storage, Google Sheet, WhatsApp, Google sign-in.
@@ -131,3 +131,5 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - **Google sign-in on the website (28 Dec 2026):** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is set on `new.hellokakinada.in`, and that address is an allowed JavaScript origin of the web client in Google Cloud. At launch add `https://hellokakinada.in` (and www) there too.
 - **Hostinger:** changing variables and building at the same moment can leave a site on 503 or hanging. Use `hosting_nodejs_restart-application` after the build, then open the site to check.
 - **Phone alerts:** the app asks for permission only at Account, Notifications, "Turn on phone alerts".
+- **Phone alerts (28 Dec 2026, evening):** nothing had been sent since the start, because Hostinger had no cron job and no worker, so every notification, email alert and WhatsApp job waited. Now the API does the background work itself (`workInside` in `backend/src/jobs.ts`, off with `JOBS_IN_API=0` where a separate worker runs). Hostinger stops an app after 5 minutes without a visit, so a cron job on the account opens `/health` every minute. Turning alerts on sends one message at once; refusals by Google are logged as `[push] not delivered`.
+- Staff sign-in codes have their own daily limit (30), so testing all day no longer locks the admin out.

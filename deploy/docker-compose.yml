@@ -12,6 +12,7 @@ x-api: &api
     ADMIN_URL: https://${ADMIN_HOST:?}
     TRUST_PROXY: "1"
     MIGRATE_ON_START: "0"
+    JOBS_IN_API: "0"
   volumes: [uploads:/data/uploads]
   restart: always
   networks: [inside]

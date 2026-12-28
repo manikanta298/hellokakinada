@@ -2,6 +2,7 @@ import mariadb, { type Connection } from 'mariadb'
 import { env } from './config.ts'
 import { db } from './lib/db.ts'
 import { deliver } from './lib/notify.ts'
+import { checkReceipt, pushHello } from './lib/push.ts'
 import { runNext, type Handler } from './lib/queue.ts'
 import { fetchListingImages } from './modules/bulk.ts'
 import { forwardLead } from './modules/leads.ts'
@@ -11,7 +12,7 @@ import { reconcile } from './modules/payments.ts'
 import { sendTick, syncTemplates } from './modules/whatsapp.ts'
 import { whatsapp } from './providers/whatsapp.ts'
 /* Background work, written once and run in one of two ways: a permanent worker (VPS), or short bursts started by a cron job (shared hosting). */
-export const handlers: Record<string, Handler> = { 'notification.deliver': deliver, 'notification.broadcast': broadcast, 'lead.forward': forwardLead, 'listing.images': fetchListingImages }
+export const handlers: Record<string, Handler> = { 'notification.deliver': deliver, 'push.hello': pushHello, 'push.receipt': checkReceipt, 'notification.broadcast': broadcast, 'lead.forward': forwardLead, 'listing.images': fetchListingImages }
 export const safe = async (n: string, f: () => Promise<unknown>) => { try { return await f() } catch (e: any) { console.error(`[jobs] ${n}: ${e.stack ?? e}`); return false } }
 /* Named database locks keep each kind of work to one runner, however many are started. They need a connection of their own. */
 const u = new URL(env.DATABASE_URL)
@@ -21,6 +22,17 @@ const lockName = (n: string) => `hk:${u.pathname.slice(1)}:${n}`.slice(0, 64)
 export async function withLock(c: Connection, name: string, f: () => Promise<unknown>) { const [{ got }] = await c.query('SELECT GET_LOCK(?, 0) got', [lockName(name)]); if (Number(got) !== 1) return false; try { await f(); return true } finally { await c.query('SELECT RELEASE_LOCK(?)', [lockName(name)]) } }
 export const beat = async (mode: 'worker' | 'cron') => { const value = { at: new Date().toISOString(), mode }; await db.setting.upsert({ where: { key: 'runtime:worker' }, create: { key: 'runtime:worker', value }, update: { value } }) }
 export const housekeeping = async () => { await maintenance(); await reconcile() }
+/* On shared hosting nothing runs beside the API, so the API does the work itself: waiting messages every few seconds, the rest every minute.
+   Safe with several copies and next to a real worker: every job is taken by one runner only. */
+export function workInside() {
+  let stop = false, last = 0; const nap = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
+  void (async () => { while (!stop) {
+    if (Date.now() - last > 60_000) { last = Date.now(); await safe('burst', () => burst(45_000)) }
+    while (!stop && (await safe('jobs', () => runNext(handlers)))) { /* until none is waiting */ }
+    await nap(3000)
+  } })()
+  return () => { stop = true }
+}
 /* One burst. Stops by itself before the time is up, so a web request or cron slot is never cut off in the middle of a message. */
 export async function burst(ms = 50_000) {
   const end = Date.now() + ms, c = await lockConnection(), done = { jobs: 0, messages: 0 }

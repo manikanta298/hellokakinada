@@ -26,7 +26,8 @@ export async function requestOtp(req: Request, mobile: string, purpose: OtpPurpo
   }
   await hit(`otp:ip:${req.ip}`, cfg.perIpHour, 3600).catch(blocked)
   await hit(`otp:h:${mobile}`, cfg.perNumberHour, 3600, 'Too many codes were requested for this number. Try again in an hour.').catch(blocked)
-  await hit(`otp:d:${mobile}`, cfg.perNumberDay, 86400, 'Too many codes were requested for this number today.').catch(blocked)
+  /* Staff have given the right password before this point, so a busy day must not lock them out until tomorrow. */
+  const staff = purpose === 'ADMIN_LOGIN'; await hit(`otp:${staff ? 'da' : 'd'}:${mobile}`, staff ? Math.max(30, cfg.perNumberDay) : cfg.perNumberDay, 86400, 'Too many codes were requested for this number today.').catch(blocked)
   if (to.email) await hit(`otp:e:${to.email}`, cfg.perNumberHour, 3600, 'Too many codes were requested for this email address. Try again in an hour.').catch(blocked)
   await db.otpChallenge.updateMany({ where: { mobile, purpose, verifiedAt: null, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } })
   const code = otpCode()
