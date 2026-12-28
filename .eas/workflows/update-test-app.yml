@@ -8,6 +8,7 @@ on:
 jobs:
   update:
     name: Send the new screens to the test app
+    image: latest
     environment: preview
     env:
       EXPO_PUBLIC_API_URL: https://api.hellokakinada.in
