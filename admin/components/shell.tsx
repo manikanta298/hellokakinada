@@ -6,7 +6,7 @@ import { api } from '@/lib/client'
 import { LogOut, Menu, SECTION, X } from './icons'
 import { Field, Loading, Note, useAction, useMe } from './ui'
 const GROUPS: [string, [string, string, string?][]][] = [
-  ['Every day', [['/', 'Overview'], ['/listings', 'Listings', 'listings.read'], ['/reviews', 'Reviews and reports', 'listings.read'], ['/leads', 'Leads', 'leads.read'], ['/users', 'Users', 'users.read']]],
+  ['Every day', [['/', 'Overview'], ['/listings', 'Listings', 'listings.read'], ['/reviews', 'Reviews and reports', 'listings.read'], ['/claims', 'Shop claims', 'listings.read'], ['/leads', 'Leads', 'leads.read'], ['/users', 'Users', 'users.read']]],
   ['Money', [['/payments', 'Payments', 'payments.read'], ['/subscriptions', 'Subscriptions', 'payments.read'], ['/ads', 'Ads', 'ads.write'], ['/plans', 'Plans and packages', 'plans.write']]],
   ['Messages', [['/notifications', 'Notifications', 'notifications.send'], ['/whatsapp', 'WhatsApp campaigns', 'whatsapp.campaigns'], ['/contacts', 'WhatsApp contacts', 'whatsapp.contacts']]],
   ['Website', [['/diaries', 'HK Diaries', 'diaries.write'], ['/categories', 'Categories', 'taxonomy.write'], ['/locations', 'Locations and profiles', 'taxonomy.write'], ['/content', 'Pages and redirects', 'content.write'], ['/old-site', 'Old website', 'settings.write']]],

@@ -22,7 +22,7 @@ export const WORK_MODES = ['On-Site', 'Remote', 'Hybrid'] as const
 export const PROPERTY_TYPES = ['House', 'Apartment', 'Lands', 'Commercial', 'Room', 'PG/Hostel', 'Other'] as const
 
 const activeSubs = () => { const now = new Date(); return { where: { status: 'ACTIVE' as const, startsAt: { lte: now }, endsAt: { gt: now } }, include: { plan: true } } }
-export const listingInclude = () => ({ category: { select: { id: true, name: true, slug: true, module: true } }, location: true, job: true, property: true, event: true, images: { orderBy: { sortOrder: 'asc' as const }, include: { media: true } }, subscriptions: activeSubs(), owner: { select: { id: true, name: true, slug: true, verifiedAt: true, createdAt: true } } })
+export const listingInclude = () => ({ category: { select: { id: true, name: true, slug: true, module: true } }, location: true, job: true, property: true, event: true, images: { orderBy: { sortOrder: 'asc' as const }, include: { media: true } }, subscriptions: activeSubs(), owner: { select: { id: true, name: true, slug: true, verifiedAt: true, createdAt: true, adminRoleId: true } } })
 type Full = Prisma.ListingGetPayload<{ include: ReturnType<typeof listingInclude> }>
 export const plan = (l: Pick<Full, 'subscriptions'>) => { const s = [...l.subscriptions].sort((a, b) => b.plan.pricePaise - a.plan.pricePaise)[0]; return s ? { name: s.plan.name, endsAt: s.endsAt, benefits: { ...noBenefits, ...json(s.benefits, {}) } as Benefits } : null }
 export async function freeBenefits(): Promise<Benefits> { return { ...noBenefits, ...json((await db.subscriptionPlan.findUnique({ where: { key: 'free' } }))?.benefits, {}) } }
@@ -35,11 +35,13 @@ export function view(l: Full, o: { owner?: boolean; phonePublic?: boolean; free:
     job: l.job, property: l.property, event: l.event, images: l.images.filter((i) => !isVideo(i.media)).map((i) => ({ id: i.mediaId, url: storage.url(i.media.key), thumb: storage.url(i.media.thumbKey ?? i.media.key), width: i.media.width, height: i.media.height })),
     /* A plan's videos are uploaded ones first, then YouTube. */
     ...(() => { const clips = l.images.filter((i) => isVideo(i.media)).map((i) => clipView(i.media)).slice(0, o.owner ? undefined : b.maxVideos); return { clips, videos: json<string[]>(l.videos, []).slice(0, o.owner ? undefined : Math.max(0, b.maxVideos - clips.length)) } })(),
-    featured: !!l.featuredUntil && l.featuredUntil > new Date(), verified: !!l.verifiedAt, premium: !!p, rating: { average: l.ratingAvg, count: l.ratingCount }, owner: l.owner && { name: l.owner.name, slug: l.owner.slug, verified: !!l.owner.verifiedAt, memberSince: l.owner.createdAt },
+    claimable: claimable(l), featured: !!l.featuredUntil && l.featuredUntil > new Date(), verified: !!l.verifiedAt, premium: !!p, rating: { average: l.ratingAvg, count: l.ratingCount }, owner: l.owner && { name: l.owner.name, slug: l.owner.slug, verified: !!l.owner.verifiedAt, memberSince: l.owner.createdAt },
     phoneMasked: l.phone && maskPhone(l.phone), hasWhatsapp: !!(b.whatsappButton && (l.whatsapp ?? l.phone)), phone: o.owner || o.phonePublic ? l.phone : undefined, seoTitle: l.seoTitle, seoDescription: l.seoDescription, publishedAt: l.publishedAt, createdAt: l.createdAt, updatedAt: l.updatedAt, expiresAt: l.expiresAt,
     ...(o.owner && { status: l.status, statusReason: l.statusReason, whatsapp: l.whatsapp, email: l.email, plan: p, benefits: b }),
   }
 }
+/* Added by our staff, so its real owner may ask for it. */
+export const claimable = (l: { module: string; owner: { adminRoleId: string | null } | null }) => !!l.owner?.adminRoleId && ['BUSINESS', 'SERVICE'].includes(l.module)
 export const publicWhere = (): Prisma.ListingWhereInput => ({ status: 'PUBLISHED', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] })
 
 async function descendants(table: 'location' | 'category', slug: string): Promise<string[]> {

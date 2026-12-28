@@ -108,8 +108,9 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 ## Security and load balancing (28 Dec 2026)
 - **Guard:** `backend/src/lib/guard.ts` runs before everything: shut-out addresses, attack-tool addresses, 3,000 requests a minute per address, “Visitors can only look”. What was tried is in `SecurityEvent`, addresses in `BlockedIp`. Alerts go by email and in the panel to staff with `audit.read`.
 - **Security page** in the admin panel: last 24 hours, staff signed in, sign out all staff, visitors can only look, shut out an address.
-- `security.autoBlock` is off until `/v1/my-address` has been shown to give a visitor's real address on the live host.
+- `security.autoBlock` is on. Checked on the live host on 28 Dec 2026: `/v1/my-address` gives a visitor's real address with `TRUST_PROXY=1`. Check again after any move or Cloudflare.
 - `/server-address/` on the website lets the API learn the website's own address, so it never limits it.
 - The admin panel signs out after 2 hours without use. A sign-in from a new device is told by email. Common passwords are refused.
 - `/docs` and `/v1/openapi.json` are closed in production unless `API_DOCS=1`.
 - Moving and several copies: `docs/MOVE.md`, `deploy/`.
+- **Shop claims** (28 Dec 2026): `backend/src/modules/claims.ts`. A business or service listing that belongs to a staff account shows “Is this your business?”. A member asks, staff decide under Shop claims, and the listing with its photos moves to the member. Never automatic: a matching number is only a hint while codes go by email.

@@ -18,7 +18,7 @@ export const defaults: Settings = {
   lead: { repeatWithinSec: 60, engagedReturnSec: 300, engagedStaySec: 10, popupDelaySec: 8, popupReappearSec: 300, popupEnabled: true, retentionDays: 365, consentText: 'By submitting your mobile number you agree to our Privacy Policy and consent to be contacted by the owner of this listing by phone, SMS or WhatsApp about this listing.' },
   payments: { refundsEnabled: false, expiryReminderDays: 7 },
   whatsapp: { quietStartHour: 21, quietEndHour: 9, maxPerContact7Days: 2, batchSize: 50, sendsPerSecond: 10, highVolumeThreshold: 1000, pauseFailurePercent: 15, pauseMinSample: 50, duplicateDays: 7, marketingPaise: 86.31, utilityPaise: 11.5 },
-  security: { autoBlock: false },
+  security: { autoBlock: true },
   uploads: { photoMb: 15, videoMb: 100, videoKeepDays: 0 },
   site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '' },
 }

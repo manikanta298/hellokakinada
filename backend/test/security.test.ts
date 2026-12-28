@@ -7,9 +7,10 @@ const from = (ip: string, path: string, o: RequestInit = {}) => fetch(root + pat
 let boss: any
 before(async () => { await reset(); app.set('trust proxy', 1); boss = await staff() }); after(close)
 test('attack tools find nothing, are written down, and are shut out when that is on', async () => {
+  await db.setting.create({ data: { key: 'security', value: { autoBlock: false } } })
   for (const p of ['/.env', '/wp-login.php', '/.git/config', '/phpmyadmin/', '/media/..%2f..%2f.env', '/v1/listings/..%2f..%2fetc%2fpasswd']) assert.equal((await from('203.0.113.9', p)).status, 404, p)
-  await wait(async () => (await db.securityEvent.count({ where: { kind: 'PROBE', ip: '203.0.113.9' } })) >= 6); assert.equal(await db.blockedIp.count(), 0, 'off until the owner turns it on')
-  await db.setting.create({ data: { key: 'security', value: { autoBlock: true } } }); for (let i = 0; i < 5; i++) await from('203.0.113.10', '/.env'); await wait(() => db.blockedIp.count()); assert.equal((await from('203.0.113.10', '/v1/meta')).status, 403); assert.equal((await from('203.0.113.11', '/v1/meta')).status, 200, 'others are not touched'); await wait(() => alerts.some((a) => a.subject.includes('shut out')))
+  await wait(async () => (await db.securityEvent.count({ where: { kind: 'PROBE', ip: '203.0.113.9' } })) >= 6); assert.equal(await db.blockedIp.count(), 0, 'nobody is shut out while the setting is off')
+  await db.setting.update({ where: { key: 'security' }, data: { value: { autoBlock: true } } }); for (let i = 0; i < 5; i++) await from('203.0.113.10', '/.env'); await wait(() => db.blockedIp.count()); assert.equal((await from('203.0.113.10', '/v1/meta')).status, 403); assert.equal((await from('203.0.113.11', '/v1/meta')).status, 200, 'others are not touched'); await wait(() => alerts.some((a) => a.subject.includes('shut out')))
   assert.equal((await from('203.0.113.11', '/v1/listings/pma-wp-login-sql')).status, 404); assert.equal(await db.securityEvent.count({ where: { ip: '203.0.113.11' } }), 0, 'ordinary words in a listing address raise nothing')
   const u = await user('Neighbour'); await db.session.updateMany({ where: { userId: u.id }, data: { ip: '203.0.113.50' } }); assert.equal(await shutOut('203.0.113.50', 'x'), false, 'an address with a signed-in member is never shut out by itself'); assert.equal(await shutOut('127.0.0.1', 'x', 1, true), false)
 })

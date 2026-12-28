@@ -5,7 +5,7 @@ import { notFound, permanentRedirect } from 'next/navigation'
 import { cache } from 'react'
 import { CatIcon, catHref } from '@/components/icons'
 import { Gallery } from '@/components/gallery'
-import { ListingActions, ReviewAndReport } from '@/components/listing-actions'
+import { Claim, ListingActions, ReviewAndReport } from '@/components/listing-actions'
 import { Featured, kindOf, ListingCard, Rooms, Verified } from '@/components/listing-row'
 import { date, dateTime, facts, lead } from '@/lib/format'
 import { get, meta, SITE } from '@/lib/server'
@@ -35,7 +35,7 @@ export default async function Page({ params }: P) {
       <p className="flex flex-wrap items-center gap-2"><span className="eyebrow">{kindOf(l)}</span>{l.featured && <Featured />}{l.verified && <Verified />}</p><h1 className="mt-1 break-words">{l.title}</h1>{l.location && <p className="mt-1.5 flex items-center gap-1.5 text-soft"><MapPin size={17} aria-hidden />{l.location.name}</p>}<Rooms l={l} />{lead(l) && <p className="mt-4 inline-block rounded-[20px] bg-salt px-4 py-3 text-sea-deep"><span className="block text-[.85rem] text-soft">{l.job ? 'Salary' : l.event ? 'When' : 'Price'}</span><span className="text-[1.2rem] font-bold">{lead(l)}</span></p>}
       <p className="mt-2 flex flex-wrap gap-2">{l.rating.count > 0 && <span>{l.rating.average.toFixed(1)} out of 5 from {l.rating.count} {l.rating.count === 1 ? 'review' : 'reviews'}</span>}</p>
 </div>
-      <aside className="card p-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"><ListingActions l={l} /><div className="mt-4 border-t border-line pt-4 text-[.95rem]"><p>Listed by <Link className="link font-semibold" href={`/vendor/${l.owner.slug}/`}>{l.owner.name}</Link></p><p className="text-soft">Added on {date(l.publishedAt)}</p><p className="mt-4">Never pay before you have seen the place, the goods or the employer.</p></div></aside>
+      <aside className="card p-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"><ListingActions l={l} /><div className="mt-4 border-t border-line pt-4 text-[.95rem]"><p>Listed by <Link className="link font-semibold" href={`/vendor/${l.owner.slug}/`}>{l.owner.name}</Link></p><p className="text-soft">Added on {date(l.publishedAt)}</p>{l.claimable && <Claim l={l} />}<p className="mt-4">Never pay before you have seen the place, the goods or the employer.</p></div></aside>
       <div className="min-w-0 lg:col-start-1">
       
       {rows.length > 0 && <dl className="card mt-0 px-5 py-2">{rows.map(([k, v]) => <div key={k} className="grid grid-cols-[9.5rem_1fr] gap-3 border-b border-line py-2.5 last:border-0"><dt className="text-soft">{k}</dt><dd className="min-w-0 break-words font-semibold">{v}</dd></div>)}</dl>}

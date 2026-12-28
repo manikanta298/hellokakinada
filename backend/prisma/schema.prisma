@@ -40,6 +40,7 @@ model User {
   sessions         Session[]
   listings         Listing[]
   favourites       Favourite[]
+  claims ListingClaim[]
   reviews          Review[]
   payments         Payment[]
   notifications    Notification[]
@@ -292,6 +293,7 @@ model Listing {
   favourites    Favourite[]
   reviews       Review[]
   reports       ListingReport[]
+  claims        ListingClaim[]
   leads         Lead[]
   visitors      ListingVisitor[]
   subscriptions Subscription[]
@@ -418,6 +420,24 @@ model Review {
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([listingId, userId])
+}
+
+/// A member says that a listing added by staff is their business
+model ListingClaim {
+  id          String    @id @default(cuid())
+  listingId   String
+  userId      String
+  note        String    @db.Text
+  status      String    @default("PENDING") @db.VarChar(20)
+  reason      String?   @db.Text
+  decidedAt   DateTime?
+  decidedById String?
+  createdAt   DateTime  @default(now())
+  listing     Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([listingId, userId])
+  @@index([status, createdAt])
 }
 
 model ListingReport {
