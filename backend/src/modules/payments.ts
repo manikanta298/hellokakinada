@@ -138,7 +138,7 @@ route('get', '/admin/subscriptions', { tag: 'admin payments', summary: 'Every pl
   return { ...paged(i, t, q), counts: Object.fromEntries(g.map((x) => [x.status, x._count])) }
 } })
 /* A plan without a payment. It is always marked as given, so it can never pass for revenue. */
-async function give(tx: any, listing: { id: string; featuredUntil: Date | null }, plan: { id: string; benefits: any }, days: number) {
+export async function give(tx: any, listing: { id: string; featuredUntil: Date | null }, plan: { id: string; benefits: any }, days: number) {
   const now = new Date(), cur = await tx.subscription.findFirst({ where: { listingId: listing.id, planId: plan.id, status: 'ACTIVE', endsAt: { gt: now } }, orderBy: { endsAt: 'desc' } }), startsAt = cur?.endsAt ?? now, endsAt = addDays(startsAt, days)
   const s = await tx.subscription.create({ data: { listingId: listing.id, planId: plan.id, status: 'ACTIVE', startsAt, endsAt, benefits: json(plan.benefits, {}) } })
   if (json<any>(plan.benefits, {}).topOfCategory && (!listing.featuredUntil || listing.featuredUntil < endsAt)) await tx.listing.update({ where: { id: listing.id }, data: { featuredUntil: endsAt } })

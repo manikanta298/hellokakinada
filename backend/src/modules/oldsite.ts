@@ -53,5 +53,5 @@ route('post', '/admin/old-site', { tag: 'admin system', summary: 'Look at the ol
   if (!configured()) throw conflict('NOT_SET_UP', 'Set WP_ROOT on the server first.')
   if (busy || alive(await get('state'))) throw conflict('ALREADY_RUNNING', 'This is already running. Wait until it ends.')
   try { source() } catch (e: any) { throw new ApiError(409, 'NOT_FOUND_THERE', plain(e)) }
-  busy = true; await audit(req, `oldsite.${body.doing}`, 'OldSite', null); void run(body.doing, user!.id).finally(() => { busy = false }); return { started: true }
+  busy = true; const at = new Date().toISOString(); await put('state', { doing: body.doing, status: 'running', startedAt: at, at }); await audit(req, `oldsite.${body.doing}`, 'OldSite', null); void run(body.doing, user!.id).finally(() => { busy = false }); return { started: true }
 } })

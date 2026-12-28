@@ -6,7 +6,7 @@ import { api } from '@/lib/client'
 import { inr } from '@/lib/format'
 import { usePay } from './pay'
 import { Field, Note, useAction, useLoad, useMe } from './ui'
-const ROWS: [string, string][] = [['maxPhotos', 'Photos'], ['maxVideos', 'YouTube videos'], ['whatsappButton', 'WhatsApp button'], ['topOfCategory', 'Shown first in its category'], ['businessHours', 'Opening hours'], ['socialLinks', 'Social links'], ['verificationIncluded', 'Staff check for the Verified mark'], ['leadReport', 'Weekly lead report'], ['prioritySupport', 'Priority support']]
+const ROWS: [string, string][] = [['maxPhotos', 'Photos'], ['maxVideos', 'Videos'], ['whatsappButton', 'WhatsApp button'], ['topOfCategory', 'Shown first in its category'], ['businessHours', 'Opening hours'], ['socialLinks', 'Social links'], ['verificationIncluded', 'Staff check for the Verified mark'], ['leadReport', 'Weekly lead report'], ['prioritySupport', 'Priority support']]
 const per = (d: number) => (d === 1 ? 'a day' : d === 30 ? 'a month' : d === 365 ? 'a year' : `for ${d} days`)
 export function Plans({ plans, adPackages }: { plans: any[]; adPackages: any[] }) {
   const { me } = useMe(), router = useRouter(), want = useSearchParams().get('listing'), mine = useLoad<any>(me ? '/me/listings?limit=100' : null), [sel, setSel] = useState(want ?? ''), [ok, setOk] = useState(''), pay = usePay(() => { setOk('Payment received. The plan is active on your listing.'); mine.reload() }), can = (mine.data?.items ?? []).filter((l: any) => !['ARCHIVED', 'SUSPENDED', 'REJECTED'].includes(l.status)), id = sel || can[0]?.id

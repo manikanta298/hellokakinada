@@ -1,6 +1,4 @@
 import multer from 'multer'
-import sharp from 'sharp'
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Prisma } from '../generated/client.ts'
 import type { ListingModule, ListingStatus } from '../generated/enums.ts'
@@ -14,6 +12,8 @@ import { setting } from '../lib/settings.ts'
 import { youtubeId } from '../lib/youtube.ts'
 import { addDays, maskPhone, parsePhone, uniqueSlug } from '../lib/util.ts'
 import { storage } from '../providers/storage.ts'
+import { clipView, isVideo, storeImage } from './media.ts'
+export { storeImage }
 
 export type Benefits = { maxPhotos: number; maxVideos: number; whatsappButton: boolean; topOfCategory: boolean; businessHours: boolean; socialLinks: boolean; leadReport: boolean; prioritySupport: boolean; verificationIncluded: boolean }
 export const noBenefits: Benefits = { maxPhotos: 2, maxVideos: 0, whatsappButton: true, topOfCategory: false, businessHours: false, socialLinks: false, leadReport: false, prioritySupport: false, verificationIncluded: false }
@@ -32,8 +32,9 @@ export function view(l: Full, o: { owner?: boolean; phonePublic?: boolean; free:
   return {
     id: l.id, slug: l.slug, title: l.title, description: l.description, module: l.module, category: l.category, location: l.location && { id: l.location.id, name: l.location.name, slug: l.location.slug }, contactName: l.contactName, address: l.address, mapUrl: l.mapUrl, website: l.website,
     hours: b.businessHours || o.owner ? json(l.hours, null) : null, social: b.socialLinks || o.owner ? json(l.social, null) : null, attributes: json<Record<string, unknown>>(l.attributes, {}), pricePaise: l.pricePaise == null ? null : Number(l.pricePaise),
-    job: l.job, property: l.property, event: l.event, images: l.images.map((i) => ({ id: i.mediaId, url: storage.url(i.media.key), thumb: storage.url(i.media.thumbKey ?? i.media.key), width: i.media.width, height: i.media.height })),
-    videos: json<string[]>(l.videos, []).slice(0, o.owner ? undefined : b.maxVideos),
+    job: l.job, property: l.property, event: l.event, images: l.images.filter((i) => !isVideo(i.media)).map((i) => ({ id: i.mediaId, url: storage.url(i.media.key), thumb: storage.url(i.media.thumbKey ?? i.media.key), width: i.media.width, height: i.media.height })),
+    /* A plan's videos are uploaded ones first, then YouTube. */
+    ...(() => { const clips = l.images.filter((i) => isVideo(i.media)).map((i) => clipView(i.media)).slice(0, o.owner ? undefined : b.maxVideos); return { clips, videos: json<string[]>(l.videos, []).slice(0, o.owner ? undefined : Math.max(0, b.maxVideos - clips.length)) } })(),
     featured: !!l.featuredUntil && l.featuredUntil > new Date(), verified: !!l.verifiedAt, premium: !!p, rating: { average: l.ratingAvg, count: l.ratingCount }, owner: l.owner && { name: l.owner.name, slug: l.owner.slug, verified: !!l.owner.verifiedAt, memberSince: l.owner.createdAt },
     phoneMasked: l.phone && maskPhone(l.phone), hasWhatsapp: !!(b.whatsappButton && (l.whatsapp ?? l.phone)), phone: o.owner || o.phonePublic ? l.phone : undefined, seoTitle: l.seoTitle, seoDescription: l.seoDescription, publishedAt: l.publishedAt, createdAt: l.createdAt, updatedAt: l.updatedAt, expiresAt: l.expiresAt,
     ...(o.owner && { status: l.status, statusReason: l.statusReason, whatsapp: l.whatsapp, email: l.email, plan: p, benefits: b }),
@@ -89,16 +90,16 @@ export const ListingInput = z.object({
   contactName: opt(100), phone, whatsapp: phone, email: z.union([z.literal(''), z.email()]).nullish().transform((v) => v || null), address: opt(500), mapUrl: url, website: url, pricePaise: z.number().int().min(0).max(1e13).nullish().transform((v) => v ?? null),
   hours: z.record(z.string(), z.string().max(60)).nullish(), social: z.record(z.string(), z.url({ protocol: /^https?$/ })).nullish(), attributes: z.record(z.string(), z.any()).optional(), imageIds: z.array(z.string()).max(30).default([]),
   /* Left out means unchanged, so an older app that does not know videos never removes them. */
-  videos: z.array(z.string().max(300)).max(10).optional(),
+  videos: z.array(z.string().max(300)).max(10).optional(), clipIds: z.array(z.string()).max(10).optional(),
   job: z.object({ company: opt(150), salaryMin: num(1e8), salaryMax: num(1e8), salaryPeriod: z.enum(['month', 'year', 'day', 'hour']).nullish(), jobType: z.enum(JOB_TYPES).nullish(), workMode: z.enum(WORK_MODES).nullish(), experience: opt(100), qualification: opt(200), vacancies: num(10000), applyMethod: opt(500), closingDate: when }).optional(),
   property: z.object({ propertyType: z.enum(PROPERTY_TYPES).nullish(), areaSqft: num(1e8), bedrooms: num(100), bathrooms: num(100), furnishing: opt(30), postedBy: z.enum(['Owner', 'Agent']).nullish(), available: z.boolean().default(true), availableFrom: when }).optional(),
   event: z.object({ startsAt: z.coerce.date(), endsAt: when, venue: opt(200) }).optional(),
 })
-type Input = z.infer<typeof ListingInput>
-const invalid = (fields: Record<string, string>) => new ApiError(422, 'VALIDATION', 'Please check the highlighted fields.', { fields })
+export type Input = z.infer<typeof ListingInput>
+export const invalid = (fields: Record<string, string>) => new ApiError(422, 'VALIDATION', 'Please check the highlighted fields.', { fields })
 
 /* Turns checked input into columns, applying the rules of the chosen category. */
-async function prepare(b: Input, ownerId: string, listingId?: string) {
+export async function prepare(b: Input, ownerId: string, listingId?: string, o: { draft?: boolean; uploaderId?: string } = {}) {
   const cat = await db.category.findFirst({ where: { id: b.categoryId, active: true }, include: { fields: true } }); if (!cat) throw invalid({ categoryId: 'Choose a category from the list.' })
   if (b.locationId && !(await db.location.findUnique({ where: { id: b.locationId } }))) throw invalid({ locationId: 'Choose a location from the list.' })
   const f: Record<string, string> = {}, m = cat.module as ListingModule
@@ -106,25 +107,28 @@ async function prepare(b: Input, ownerId: string, listingId?: string) {
   if (m === 'JOB') { const j = b.job; if (!j?.company) f['job.company'] = 'Enter the company or employer.'; if (j?.salaryMin && j.salaryMax && j.salaryMin > j.salaryMax) f['job.salaryMax'] = 'The highest salary is lower than the lowest.'; if (j?.closingDate && j.closingDate < new Date(Date.now() - 86400_000)) f['job.closingDate'] = 'The closing date has passed.' }
   if (m === 'PROPERTY_SALE' || m === 'PROPERTY_RENT') { if (b.pricePaise == null) f.pricePaise = m === 'PROPERTY_RENT' ? 'Enter the monthly rent.' : 'Enter the price.'; if (!b.property?.propertyType) f['property.propertyType'] = 'Choose the property type.' }
   if (m === 'EVENT' && !b.event) f['event.startsAt'] = 'Enter when the event starts.'
+  /* A draft may still have gaps; what is filled in must be right. */
+  if (o.draft) for (const k of Object.keys(f)) if (!['job.salaryMax', 'job.closingDate'].includes(k)) delete f[k]
   if (b.event?.endsAt && b.event.endsAt < b.event.startsAt) f['event.endsAt'] = 'The event ends before it starts.'
   const attributes: Record<string, unknown> = {}
   for (const x of cat.fields) {
     const v = b.attributes?.[x.key], empty = v == null || v === ''
-    if (empty) { if (x.required) f[`attributes.${x.key}`] = `${x.label} is required.`; continue }
+    if (empty) { if (x.required && !o.draft) f[`attributes.${x.key}`] = `${x.label} is required.`; continue }
     if (x.type === 'number' ? typeof v !== 'number' : x.type === 'boolean' ? typeof v !== 'boolean' : typeof v !== 'string' || v.length > 500 || (x.type === 'select' && !json<string[]>(x.options, []).includes(v))) f[`attributes.${x.key}`] = `Check ${x.label}.`
     else attributes[x.key] = v
   }
   const links = b.videos?.map((v) => v.trim()).filter(Boolean), videos = links?.map(youtubeId); if (videos?.includes(null)) f.videos = 'Paste the link of one YouTube video, for example https://youtu.be/… A channel link does not play.'
-  const imageIds = [...new Set(b.imageIds)]
-  const media = await db.media.findMany({ where: { id: { in: imageIds } }, include: { listingImage: true } })
-  if (media.length !== imageIds.length || media.some((x) => (x.listingImage ? x.listingImage.listingId !== listingId : x.ownerId !== ownerId))) f.imageIds = 'One of the photos could not be used. Please upload it again.'
+  const kept = listingId ? await db.listingImage.findMany({ where: { listingId }, orderBy: { sortOrder: 'asc' }, include: { media: true } }) : []
+  const imageIds = [...new Set(b.imageIds)], clipIds = [...new Set(b.clipIds ?? kept.filter((x) => isVideo(x.media)).map((x) => x.mediaId))], all = [...imageIds, ...clipIds]
+  const media = await db.media.findMany({ where: { id: { in: all } }, include: { listingImage: true, diaryMedia: true } }), usable = (x: (typeof media)[number]) => !x.diaryMedia && (x.listingImage ? x.listingImage.listingId === listingId : x.ownerId === ownerId || (!!o.uploaderId && x.ownerId === o.uploaderId))
+  for (const [ids, video, k] of [[imageIds, false, 'imageIds'], [clipIds, true, 'videos']] as const) if (ids.some((id) => { const x = media.find((y) => y.id === id); return !x || isVideo(x) !== video || !usable(x) })) f[k] = `One of the ${video ? 'videos' : 'photos'} could not be used. Please upload it again.`
   if (Object.keys(f).length) throw invalid(f)
-  const { job, property, event, imageIds: _, attributes: __, videos: ___, hours, social, ...cols } = b
-  return { m, imageIds, cols: { ...cols, module: m, attributes: attributes as any, hours: (hours ?? undefined) as any, social: (social ?? undefined) as any, ...(videos && { videos: [...new Set(videos)] as string[] }) }, job: m === 'JOB' ? job : undefined, property: m.startsWith('PROPERTY') ? property : undefined, event: m === 'EVENT' ? event : undefined }
+  const { job, property, event, imageIds: _, clipIds: _c, attributes: __, videos: ___, hours, social, ...cols } = b
+  return { m, imageIds, clipIds, mediaIds: all, cols: { ...cols, module: m, attributes: attributes as any, hours: (hours ?? undefined) as any, social: (social ?? undefined) as any, ...(videos && { videos: [...new Set(videos)] as string[] }) }, job: m === 'JOB' ? job : undefined, property: m.startsWith('PROPERTY') ? property : undefined, event: m === 'EVENT' ? event : undefined }
 }
-async function limits(listingId?: string): Promise<Benefits> { const free = await freeBenefits(); if (!listingId) return free; const l = await db.listing.findUniqueOrThrow({ where: { id: listingId }, include: { subscriptions: activeSubs() } }); return plan(l as any)?.benefits ?? free }
-const checkMedia = (p: { imageIds: string[]; cols: { videos?: string[] } }, b: Benefits) => {
-  const n = p.imageIds.length, v = p.cols.videos?.length ?? 0
+export async function limits(listingId?: string): Promise<Benefits> { const free = await freeBenefits(); if (!listingId) return free; const l = await db.listing.findUniqueOrThrow({ where: { id: listingId }, include: { subscriptions: activeSubs() } }); return plan(l as any)?.benefits ?? free }
+export const checkMedia = (p: { imageIds: string[]; clipIds: string[]; cols: { videos?: string[] } }, b: Benefits) => {
+  const n = p.imageIds.length, v = (p.cols.videos?.length ?? 0) + p.clipIds.length
   if (n > b.maxPhotos) throw invalid({ imageIds: `This plan allows ${b.maxPhotos} photos. Remove ${n - b.maxPhotos}, or upgrade the listing.` })
   if (v > b.maxVideos) throw invalid({ videos: b.maxVideos ? `This plan allows ${b.maxVideos} ${b.maxVideos === 1 ? 'video' : 'videos'}. Remove ${v - b.maxVideos}, or upgrade the listing.` : 'Videos come with a paid plan. Upgrade the listing to add one.' })
 }
@@ -145,14 +149,14 @@ route('post', '/me/listings', { summary: 'Submit a listing for approval', access
   if (cfg.maxFreeListings) { const now = new Date(), n = await db.listing.count({ where: { ownerId: user.id, status: { in: ['PENDING', 'PUBLISHED', 'CHANGES_REQUESTED'] }, subscriptions: { none: { status: 'ACTIVE', endsAt: { gt: now } } } } }); if (n >= cfg.maxFreeListings) throw conflict('FREE_LIMIT', `You can have ${cfg.maxFreeListings} free listings. Take one down or upgrade one to add another.`) }
   const p = await prepare(body, user.id); checkMedia(p, await limits())
   const slug = await uniqueSlug(body.title, (s) => db.listing.findUnique({ where: { slug: s } }))
-  const l = await db.$transaction(async (tx) => { const l = await tx.listing.create({ data: { ...p.cols, slug, ownerId: user.id, status: 'PENDING', job: p.job && { create: p.job }, property: p.property && { create: p.property }, event: p.event && { create: p.event }, images: { create: p.imageIds.map((mediaId, sortOrder) => ({ mediaId, sortOrder })) } } }); await tx.listingStatusHistory.create({ data: { listingId: l.id, to: 'PENDING', actorId: user.id } }); return l })
+  const l = await db.$transaction(async (tx) => { const l = await tx.listing.create({ data: { ...p.cols, slug, ownerId: user.id, status: 'PENDING', job: p.job && { create: p.job }, property: p.property && { create: p.property }, event: p.event && { create: p.event }, images: { create: p.mediaIds.map((mediaId, sortOrder) => ({ mediaId, sortOrder })) } } }); await tx.listingStatusHistory.create({ data: { listingId: l.id, to: 'PENDING', actorId: user.id } }); return l })
   return { id: l.id, slug: l.slug, status: l.status }
 } })
-async function saveEdit(id: string, body: Input, ownerId: string) {
-  const p = await prepare(body, ownerId, id); checkMedia(p, await limits(id))
+export async function saveEdit(id: string, body: Input, ownerId: string, o: { draft?: boolean; uploaderId?: string; benefits?: Benefits; also?: object } = {}) {
+  const p = await prepare(body, ownerId, id, o); checkMedia(p, o.benefits ?? (await limits(id)))
   await db.$transaction(async (tx) => {
     await tx.jobDetails.deleteMany({ where: { listingId: id } }); await tx.propertyDetails.deleteMany({ where: { listingId: id } }); await tx.eventDetails.deleteMany({ where: { listingId: id } }); await tx.listingImage.deleteMany({ where: { listingId: id } })
-    await tx.listing.update({ where: { id }, data: { ...p.cols, job: p.job && { create: p.job }, property: p.property && { create: p.property }, event: p.event && { create: p.event }, images: { create: p.imageIds.map((mediaId, sortOrder) => ({ mediaId, sortOrder })) } } })
+    await tx.listing.update({ where: { id }, data: { ...p.cols, ...o.also, job: p.job && { create: p.job }, property: p.property && { create: p.property }, event: p.event && { create: p.event }, images: { create: p.mediaIds.map((mediaId, sortOrder) => ({ mediaId, sortOrder })) } } })
   })
 }
 route('put', '/me/listings/:id', { summary: 'Edit my listing; it goes back for approval', access: 'user', body: ListingInput, async handler({ params, body, user }) {
@@ -166,17 +170,6 @@ route('post', '/me/listings/:id/renew', { summary: 'Send an expired or archived 
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } })
 export const single = (req: any, res: any, next: any) => upload.single('file')(req, res, (e: any) => next(e ? bad('UPLOAD', e.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB.' : 'The upload failed.') : undefined))
-/* Every photo is decoded and written again: this proves it is an image and drops hidden data such as GPS position. */
-export async function storeImage(buf: Buffer, ownerId: string | null) {
-  /* Only real JPEG, PNG or WebP bytes reach the image library, whatever the file is called. */
-  const isImage = buf.subarray(0, 3).toString('hex') === 'ffd8ff' || buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' || (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP'); if (!isImage) throw bad('NOT_IMAGE', 'Upload a JPG, PNG or WebP photo.')
-  let img; try { img = sharp(buf, { limitInputPixels: 50_000_000, failOn: 'error' }); const m = await img.metadata(); if (!['jpeg', 'png', 'webp'].includes(m.format ?? '')) throw 0 } catch { throw bad('NOT_IMAGE', 'Upload a JPG, PNG or WebP photo.') }
-  let full, thumb; try { full = await img.clone().rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true }); thumb = await img.clone().rotate().resize(480, 360, { fit: 'cover' }).webp({ quality: 75 }).toBuffer() } catch { throw bad('NOT_IMAGE', 'This photo is damaged. Please try another.') }
-  const base = `${new Date().toISOString().slice(0, 7)}/${randomUUID()}`, key = `${base}.webp`, thumbKey = `${base}-t.webp`
-  await storage.put(key, full.data, 'image/webp'); await storage.put(thumbKey, thumb, 'image/webp')
-  return db.media.create({ data: { ownerId, key, thumbKey, mime: 'image/webp', bytes: full.data.length, width: full.info.width, height: full.info.height } })
-}
-route('post', '/media', { tag: 'listings', summary: 'Upload one photo', access: 'user', status: 201, multipart: true, before: [single], async handler({ req, user }) { await hit(`upload:${user.id}`, 100, 3600); if (!req.file) throw bad('NO_FILE', 'Choose a photo.'); const m = await storeImage(req.file.buffer, user.id); return { id: m.id, key: m.key, url: storage.url(m.key), thumb: storage.url(m.thumbKey!) } } })
 
 route('get', '/me/favourites', { summary: 'My saved listings', access: 'user', async handler({ user }) { const free = await freeBenefits(); return (await db.favourite.findMany({ where: { userId: user.id, listing: publicWhere() }, orderBy: { createdAt: 'desc' }, include: { listing: { include: listingInclude() } } })).map((f) => view(f.listing, { free })) } })
 route('put', '/me/favourites/:id', { summary: 'Save a listing', access: 'user', async handler({ params, user }) { if (!(await db.listing.findFirst({ where: { id: params.id, ...publicWhere() } }))) throw notFound('Listing'); await db.favourite.createMany({ data: [{ userId: user.id, listingId: params.id }], skipDuplicates: true }) } })
@@ -192,7 +185,20 @@ route('post', '/listings/:id/report', { summary: 'Report a listing to staff', ac
 const STATUSES = ['DRAFT', 'PENDING', 'CHANGES_REQUESTED', 'PUBLISHED', 'REJECTED', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'] as const
 route('get', '/admin/listings', { tag: 'admin listings', summary: 'All listings', access: 'listings.read', query: Page.extend({ status: z.enum(STATUSES).optional(), module: z.enum(MODULES).optional(), q: z.string().optional() }), async handler({ query: q }) { const where: Prisma.ListingWhereInput = { ...(q.status && { status: q.status }), ...(q.module && { module: q.module }), ...(q.q && { OR: [{ title: { contains: q.q } }, { phone: { contains: q.q } }, { owner: { name: { contains: q.q } } }] }) }; const [i, t, free] = await Promise.all([db.listing.findMany({ where, orderBy: { createdAt: q.status === 'PENDING' ? 'asc' : 'desc' }, ...skip(q), include: listingInclude() }), db.listing.count({ where }), freeBenefits()]); return paged(i.map((l) => view(l, { owner: true, free })), t, q) } })
 route('get', '/admin/listings/:id', { tag: 'admin listings', summary: 'One listing with history, payments and reports', access: 'listings.read', async handler({ params }) { const l = await db.listing.findUnique({ where: { id: params.id }, include: { ...listingInclude(), history: { orderBy: { createdAt: 'desc' } }, reports: { orderBy: { createdAt: 'desc' } } } }); if (!l) throw notFound('Listing'); const paid = await db.payment.findMany({ where: { subscription: { listingId: l.id } }, select: { status: true, amountPaise: true, paidAt: true, subscription: { select: { plan: { select: { name: true } } } } } }); return { ...view(l, { owner: true, free: await freeBenefits() }), locationId: l.locationId, categoryId: l.categoryId, ownerId: l.ownerId, history: l.history, reports: l.reports, payments: paid } } })
-const FROM: Record<string, ListingStatus[]> = { approve: ['PENDING', 'CHANGES_REQUESTED', 'REJECTED', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'], reject: ['PENDING', 'CHANGES_REQUESTED', 'PUBLISHED'], 'request-changes': ['PENDING', 'PUBLISHED'], suspend: ['PUBLISHED', 'PENDING', 'EXPIRED'], archive: ['PENDING', 'CHANGES_REQUESTED', 'PUBLISHED', 'REJECTED', 'SUSPENDED', 'EXPIRED'] }
+/* When a listing goes live, and until when. A job never outlives its closing date, nor an event its end. */
+export async function goLive(l: { module: ListingModule; status?: ListingStatus; publishedAt?: Date | null; job?: { closingDate?: Date | null } | null; event?: { startsAt: Date; endsAt?: Date | null } | null }) {
+  const days = (await setting('listing')).expiryDays[l.module], now = new Date(), end = l.job?.closingDate ? addDays(l.job.closingDate, 1) : l.event ? (l.event.endsAt ?? addDays(l.event.startsAt, 1)) : null
+  if (end && end < now) throw conflict('DATE_PASSED', 'The closing or event date has passed. Update it first.')
+  const e = days > 0 ? addDays(now, days) : null; return { publishedAt: l.publishedAt && l.status !== 'EXPIRED' ? l.publishedAt : now, expiresAt: end && (!e || end < e) ? end : e }
+}
+/* A draft was saved with gaps allowed, so everything is checked before it goes further. */
+export async function complete(id: string) {
+  const l = await db.listing.findUniqueOrThrow({ where: { id }, include: { job: true, property: true, event: true, images: { orderBy: { sortOrder: 'asc' }, include: { media: true } } } })
+  const r = ListingInput.safeParse({ ...l, pricePaise: l.pricePaise == null ? null : Number(l.pricePaise), hours: json(l.hours, null), social: json(l.social, null), attributes: json(l.attributes, {}), videos: json<string[]>(l.videos, []).map((v) => `https://youtu.be/${v}`), imageIds: l.images.filter((i) => !isVideo(i.media)).map((i) => i.mediaId), clipIds: undefined, job: l.job ?? undefined, property: l.property ?? undefined, event: l.event ?? undefined })
+  const say = (f: Record<string, string>) => conflict('NOT_COMPLETE', `This draft is not finished. Open Edit details: ${Object.values(f).join(' ')}`)
+  if (!r.success) throw say(Object.fromEntries(r.error.issues.map((i) => [i.path.join('.'), i.message]))); try { await prepare(r.data, l.ownerId, id) } catch (e: any) { throw e.details?.fields ? say(e.details.fields) : e }
+}
+const FROM: Record<string, ListingStatus[]> = { approve: ['DRAFT', 'PENDING', 'CHANGES_REQUESTED', 'REJECTED', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'], reject: ['PENDING', 'CHANGES_REQUESTED', 'PUBLISHED'], 'request-changes': ['PENDING', 'PUBLISHED'], suspend: ['PUBLISHED', 'PENDING', 'EXPIRED'], archive: ['DRAFT', 'PENDING', 'CHANGES_REQUESTED', 'PUBLISHED', 'REJECTED', 'SUSPENDED', 'EXPIRED'] }
 const TO: Record<string, ListingStatus> = { approve: 'PUBLISHED', reject: 'REJECTED', 'request-changes': 'CHANGES_REQUESTED', suspend: 'SUSPENDED', archive: 'ARCHIVED' }
 route('post', '/admin/listings/:id/status', { tag: 'admin listings', summary: 'Approve, reject, request changes, suspend or archive', access: 'listings.moderate', body: z.object({ action: z.enum(['approve', 'reject', 'request-changes', 'suspend', 'archive']), reason: opt(1000) }), async handler({ req, params, body, user }) {
   const l = await db.listing.findUnique({ where: { id: params.id }, include: { job: true, event: true } }); if (!l) throw notFound('Listing')
@@ -200,12 +206,8 @@ route('post', '/admin/listings/:id/status', { tag: 'admin listings', summary: 'A
   if (['reject', 'request-changes', 'suspend'].includes(body.action) && !body.reason) throw invalid({ reason: 'Tell the owner why.' })
   const extra: any = {}
   if (body.action === 'approve') {
-    const days = (await setting('listing')).expiryDays[l.module], now = new Date()
-    /* A job never outlives its closing date, nor an event its end. */
-    const end = l.job?.closingDate ? addDays(l.job.closingDate, 1) : l.event ? (l.event.endsAt ?? addDays(l.event.startsAt, 1)) : null
-    if (end && end < now) throw conflict('DATE_PASSED', 'The closing or event date has passed. Ask the owner to update it.')
-    const e = days > 0 ? addDays(now, days) : null
-    extra.publishedAt = l.publishedAt && l.status !== 'EXPIRED' ? l.publishedAt : now; extra.expiresAt = end && (!e || end < e) ? end : e
+    if (l.status === 'DRAFT') await complete(l.id)
+    Object.assign(extra, await goLive(l))
   }
   await db.$transaction(async (tx) => {
     await setStatus(tx, l, TO[body.action], user.id, body.reason, extra); await audit(req, `listing.${body.action}`, 'Listing', l.id, { reason: body.reason }, tx)
@@ -214,7 +216,6 @@ route('post', '/admin/listings/:id/status', { tag: 'admin listings', summary: 'A
   })
 } })
 route('post', '/admin/listings/:id/flags', { tag: 'admin listings', summary: 'Feature or verify a listing', access: 'listings.moderate', body: z.object({ featuredDays: z.number().int().min(0).max(365).optional(), verified: z.boolean().optional() }), async handler({ req, params, body, user }) { await db.listing.update({ where: { id: params.id }, data: { ...(body.featuredDays != null && { featuredUntil: body.featuredDays ? addDays(new Date(), body.featuredDays) : null }), ...(body.verified != null && { verifiedAt: body.verified ? new Date() : null, verifiedById: body.verified ? user.id : null }) } }); await audit(req, 'listing.flags', 'Listing', params.id, body) } })
-route('put', '/admin/listings/:id', { tag: 'admin listings', summary: 'Edit any listing', access: 'listings.moderate', body: ListingInput, async handler({ req, params, body }) { const l = await db.listing.findUnique({ where: { id: params.id } }); if (!l) throw notFound('Listing'); await saveEdit(l.id, body, l.ownerId); await audit(req, 'listing.edit', 'Listing', l.id) } })
 route('get', '/admin/reviews', { tag: 'admin listings', summary: 'Reviews to check', access: 'listings.read', query: Page.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') }), async handler({ query: q }) { const where = { status: q.status }; const [i, t] = await Promise.all([db.review.findMany({ where, orderBy: { createdAt: 'asc' }, ...skip(q), include: { user: { select: { name: true } }, listing: { select: { title: true, slug: true } } } }), db.review.count({ where })]); return paged(i, t, q) } })
 route('post', '/admin/reviews/:id', { tag: 'admin listings', summary: 'Approve or reject a review', access: 'listings.moderate', body: z.object({ status: z.enum(['APPROVED', 'REJECTED']) }), async handler({ req, params, body }) { const r = await db.review.update({ where: { id: params.id }, data: body }); await refreshRating(r.listingId); await audit(req, 'review.' + body.status.toLowerCase(), 'Review', r.id) } })
 route('get', '/admin/reports', { tag: 'admin listings', summary: 'Listing reports', access: 'listings.read', query: Page.extend({ open: z.enum(['1', '0']).default('1') }), async handler({ query: q }) { const where = q.open === '1' ? { resolvedAt: null } : { resolvedAt: { not: null } }; const [i, t] = await Promise.all([db.listingReport.findMany({ where, orderBy: { createdAt: 'desc' }, ...skip(q), include: { listing: { select: { id: true, title: true, slug: true, status: true } } } }), db.listingReport.count({ where })]); return paged(i, t, q) } })

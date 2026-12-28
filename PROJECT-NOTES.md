@@ -66,7 +66,7 @@ A local platform for Kakinada District: jobs, houses for rent, property for sale
 | App | Built; no installable file made, not tried on a phone |
 | GitHub automatic deployment | Working: a push to `main` updates backend, website and admin |
 
-86 backend tests pass. Requirement by requirement: `CHECKLIST.md`.
+94 backend tests pass. Requirement by requirement: `CHECKLIST.md`.
 
 ## Next steps
 
@@ -96,3 +96,11 @@ The look follows the owner's own Lovable design (HelloKakinada): blue header wit
 
 ## Old website import
 Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/oldsite.ts` (admin routes), `admin/app/old-site`. Off until the owner sets `WP_ROOT` or `WP_DATABASE_URL`. Reads WordPress in read-only sessions only. Tested on a mock WordPress database, not yet proven on the real one.
+
+## Change notes of 28 December 2026 (done, tested here)
+- **Uploads:** `backend/src/modules/media.ts` takes several files at once: JPG, PNG, WebP, HEIC, MP4, MOV. Name, type and content are all checked. Sizes are under Settings, counts on each plan. Videos sit in the same storage as photos. `videoKeepDays` (0 = keep) deletes older videos when the owner sets it.
+- **Resumes:** in the database table `Resume`, never at a public address. Only the listing's owner and staff who may see leads can download. Erased with the lead's personal details.
+- **HK Diaries:** `backend/src/modules/diaries.ts`, `/diaries/` on the website, a tab in the app, HK Diaries in the admin panel. Permission `diaries.write`. Visitors cannot post; they are asked to write to the support email in Settings.
+- **Listings typed in by staff:** `backend/src/modules/admin-listings.ts`, Add Listing and Add an event in the admin panel. Drafts may have gaps, publishing may not.
+- **Asked for next, not started, each needs the owner's go-ahead:** a cleaner white design like Vizag Forever with a few light 3D effects and no lag (home page sample first), and a chat helper without outside AI (scripted answers, search of our listings, WhatsApp for some topics, email for what it cannot answer).
+

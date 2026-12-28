@@ -1,0 +1,34 @@
+import MCI from '@expo/vector-icons/MaterialCommunityIcons'
+import { File } from 'expo-file-system'
+import { Image } from 'expo-image'
+import * as Picker from 'expo-image-picker'
+import { useRef, useState } from 'react'
+import { ActivityIndicator, Platform, Pressable, View } from 'react-native'
+import { api } from '@/lib/api'
+import { Btn, C, Note, T } from './ui'
+export type Shot = { key: string; kind: 'image' | 'video'; id?: string; src?: string; busy?: boolean; error?: string }
+export const shots = (images: any[] = [], clips: any[] = []): Shot[] => [...images.map((x) => ({ key: x.id, id: x.id, kind: 'image' as const, src: x.thumb })), ...clips.map((x) => ({ key: x.id, id: x.id, kind: 'video' as const }))]
+export const ids = (s: Shot[], kind: 'image' | 'video') => s.filter((x) => x.id && x.kind === kind).map((x) => x.id!)
+export const sending = (s: Shot[]) => s.some((x) => x.busy)
+/* Expo's fetch refuses the older { uri } form of a file, so the file itself is sent. */
+export async function attach(f: FormData, field: string, uri: string, name: string) { if (Platform.OS === 'web') f.append(field, await (await fetch(uri)).blob(), name); else f.append(field, new File(uri) as any, name) }
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+export function Uploader({ value, onChange, limits: L, error }: { value: Shot[]; onChange: (f: (s: Shot[]) => Shot[]) => void; limits: { photos: number; videos: number; photoMb: number; videoMb: number }; error?: string }) {
+  const [notes, setNotes] = useState<string[]>([]), queue = useRef<{ key: string; a: Picker.ImagePickerAsset }[]>([]), running = useRef(false), count = (k: string) => value.filter((x) => x.kind === k).length
+  const put = (key: string, x: Partial<Shot>) => onChange((s) => s.map((y) => (y.key === key ? { ...y, ...x } : y)))
+  /* One at a time, which a phone connection handles best. */
+  const pump = async () => { if (running.current) return; running.current = true; while (queue.current.length) { const { key, a } = queue.current.shift()!, video = a.type === 'video', ext = (a.fileName ?? a.uri).split('?')[0].split('.').pop()!.toLowerCase(), name = `file.${/^(jpe?g|png|webp|heic|heif|mp4|mov)$/.test(ext) ? ext : video ? 'mp4' : 'jpg'}`; try { const f = new FormData(); await attach(f, 'file', a.uri, name); const r = await api('POST', '/media', f, video ? 900_000 : 120_000); put(key, { id: r.id, busy: false, ...(r.thumb && { src: r.thumb }) }); if (r.note) setNotes((n) => [...n, r.note]) } catch (e: any) { put(key, { busy: false, error: e.message }) } } running.current = false }
+  const pick = async (old?: Shot) => {
+    const room = { image: L.photos - count('image') + (old?.kind === 'image' ? 1 : 0), video: L.videos - count('video') + (old?.kind === 'video' ? 1 : 0) }, r = await Picker.launchImageLibraryAsync({ mediaTypes: room.image < 1 ? ['videos'] : room.video < 1 ? ['images'] : ['images', 'videos'], allowsMultipleSelection: !old, selectionLimit: old ? 1 : Math.max(1, Math.max(0, room.image) + Math.max(0, room.video)), orderedSelection: true, quality: 0.85 }); if (r.canceled) return
+    const say: string[] = [], fresh: Shot[] = []; let over = 0
+    for (const a of old ? r.assets.slice(0, 1) : r.assets) { const kind = a.type === 'video' ? 'video' : 'image', mb = kind === 'video' ? L.videoMb : L.photoMb; if (a.fileSize && a.fileSize > mb * 1024 * 1024) { say.push(`One ${kind === 'video' ? 'video' : 'photo'} is larger than ${mb} MB and was not added.`); continue } if (room[kind] < 1) { over++; continue } room[kind]--; const key = `${Date.now()}-${Math.random()}`; fresh.push({ key, kind, src: kind === 'image' ? a.uri : undefined, busy: true }); queue.current.push({ key, a }) }
+    if (over) say.push(`This plan allows ${many(L.photos, 'photo')}${L.videos ? ` and ${many(L.videos, 'video')}` : ''}. ${over} more ${over === 1 ? 'was' : 'were'} not added.`); setNotes(say); if (!fresh.length) return
+    onChange((s) => (old && s.some((x) => x.key === old.key) ? s.map((x) => (x.key === old.key ? fresh[0] : x)) : [...s, ...fresh])); void pump()
+  }
+  const move = (n: number, by: number) => onChange((s) => { const o = [...s]; [o[n], o[n + by]] = [o[n + by], o[n]]; return o }), full = count('image') >= L.photos && count('video') >= L.videos, left = value.filter((x) => x.busy).length
+  const B = ({ icon, label, onPress, off }: { icon: string; label: string; onPress: () => void; off?: boolean }) => <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!off }} disabled={off} onPress={onPress} hitSlop={3} style={{ flex: 1, height: 40, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.3 : 1 }}><MCI name={icon as any} size={20} color={C.ink} /></Pressable>
+  let p = 0, v = 0
+  return <View style={{ gap: 8 }}><T b>{L.videos ? 'Photos and videos' : 'Photos'}</T><T v="s" c={C.soft}>Choose several at once. Up to {many(L.photos, 'photo')}{L.videos ? ` and ${many(L.videos, 'video')} (${L.videoMb} MB each)` : ''}. The first photo is the cover.</T>{(error || notes.length > 0) && <Note kind="error">{[error, ...notes].filter(Boolean).join(' ')}</Note>}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{value.map((x, n) => { const label = x.kind === 'image' ? `Photo ${++p}` : `Video ${++v}`; return <View key={x.key} style={{ width: '47%', borderWidth: 1, borderColor: x.error ? C.brick : C.line, borderRadius: 16, overflow: 'hidden' }}><View style={{ aspectRatio: 4 / 3, backgroundColor: x.kind === 'video' ? C.ink : C.salt, alignItems: 'center', justifyContent: 'center' }}>{x.src ? <Image source={x.src} accessibilityLabel={label} contentFit="contain" style={{ position: 'absolute', width: '100%', height: '100%' }} /> : <MCI name="video-outline" size={34} color="#fff" />}{x.busy && <View style={{ padding: 10, borderRadius: 30, backgroundColor: 'rgba(255,255,255,.9)' }}><ActivityIndicator color={C.sea} accessibilityLabel={`Uploading ${label}`} /></View>}</View>{x.error ? <T v="s" b c={C.brick} style={{ padding: 8 }}>{x.error}</T> : null}<View style={{ flexDirection: 'row' }}><B icon="arrow-left" label={`Move ${label} earlier`} off={!n} onPress={() => move(n, -1)} /><B icon="arrow-right" label={`Move ${label} later`} off={n === value.length - 1} onPress={() => move(n, 1)} /><B icon="refresh" label={`Replace ${label}`} onPress={() => pick(x)} /><B icon="close" label={`Remove ${label}`} onPress={() => { queue.current = queue.current.filter((q) => q.key !== x.key); onChange((s) => s.filter((y) => y.key !== x.key)) }} /></View></View> })}</View>
+    {left > 0 && <T v="s" c={C.soft} accessibilityLiveRegion="polite">Uploading: {left} to go.</T>}{!full && <Btn kind="line" small icon="image-plus" label={L.videos ? 'Add photos or videos' : 'Add photos'} onPress={() => pick()} />}</View>
+}

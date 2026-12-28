@@ -1,11 +1,13 @@
+import multer from 'multer'
 import { z } from 'zod'
 import type { Engagement } from '../generated/enums.ts'
 import { audit } from '../lib/audit.ts'
 import { db } from '../lib/db.ts'
-import { notFound } from '../lib/errors.ts'
+import { bad, notFound } from '../lib/errors.ts'
 import { Page, paged, route, skip } from '../lib/http.ts'
 import { notify } from '../lib/notify.ts'
 import { hit } from '../lib/ratelimit.ts'
+import { RESUME_MAX, resumeType, safeName } from '../lib/resume.ts'
 import { setting, type Settings } from '../lib/settings.ts'
 import { istDay, mobile } from '../lib/util.ts'
 import { env } from '../config.ts'
@@ -37,12 +39,17 @@ route('post', '/listings/:id/track', { tag: 'leads', summary: 'Record a view or 
   return { engagement }
 } })
 route('get', '/leads/config', { summary: 'Popup timing and consent wording', access: 'public', async handler() { const c = await setting('lead'); return { popupEnabled: c.popupEnabled, popupDelaySec: c.popupDelaySec, popupReappearSec: c.popupReappearSec, engagedStaySec: c.engagedStaySec, consentText: c.consentText } } })
-route('post', '/listings/:id/leads', { tag: 'leads', summary: 'Send an enquiry, popup form or job application', access: 'public', status: 201, body: z.object({ type: z.enum(['ENQUIRY', 'POPUP', 'JOB_APPLICATION']), visitorKey: visitor, source, name: z.string().trim().min(2, 'Enter your name.').max(100), phone: z.string(), message: z.string().trim().max(2000).optional(), consent: z.literal(true, 'Please agree before sending.') }), async handler({ req, params, body }) {
-  await hit(`lead:${req.ip}`, 20, 3600); const l = await live(params.id), phone = mobile(body.phone), c = await setting('lead')
+/* A form with a file comes as multipart, one without as JSON. The file stays in memory until its content was checked, then goes to the database. */
+const withResume = (req: any, res: any, next: any) => multer({ storage: multer.memoryStorage(), limits: { fileSize: RESUME_MAX, files: 1, fields: 20, fieldSize: 20_000 }, defParamCharset: 'utf8' }).single('resume')(req, res, (e: any) => next(e ? bad('RESUME', e.code === 'LIMIT_FILE_SIZE' ? 'The resume is larger than 1 MB. Please choose a smaller file.' : 'The resume could not be read. Please choose it again.') : undefined))
+route('post', '/listings/:id/leads', { before: [withResume], tag: 'leads', summary: 'Send an enquiry, popup form or job application', access: 'public', status: 201, body: z.object({ type: z.enum(['ENQUIRY', 'POPUP', 'JOB_APPLICATION']), visitorKey: visitor, source, name: z.string().trim().min(2, 'Enter your name.').max(100), phone: z.string(), message: z.string().trim().max(2000).optional(), consent: z.preprocess((v) => (v === 'true' ? true : v), z.literal(true, 'Please agree before sending.')) }), async handler({ req, params, body }) {
+  await hit(`lead:${req.ip}`, 20, 3600); const l = await live(params.id), phone = mobile(body.phone), c = await setting('lead'), file = req.file
+  if (file && body.type !== 'JOB_APPLICATION') throw bad('RESUME', 'A resume can only be sent with a job application.')
+  const mime = file && resumeType(file.buffer, file.originalname, file.mimetype); if (file && !mime) throw bad('RESUME', 'Upload the resume as a PDF, DOC or DOCX file.')
   await hit(`lead:${phone}:${l.id}`, 3, 86400, 'You have already contacted this listing today.')
   const v = await db.listingVisitor.findUnique({ where: { listingId_visitorKey: { listingId: l.id, visitorKey: body.visitorKey } } })
   const lead = await db.$transaction(async (tx) => {
     const lead = await tx.lead.create({ data: { listingId: l.id, ownerId: l.ownerId, userId: req.auth?.user.id, visitorKey: body.visitorKey, type: body.type, source: body.source, name: body.name, phone, message: body.message, engagement: v?.engagement ?? 'VIEW', consentText: c.consentText, forwardState: forwarder ? 'PENDING' : 'NOT_CONFIGURED' } })
+    if (file && mime) await tx.resume.create({ data: { leadId: lead.id, name: safeName(file.originalname), mime, bytes: file.size, data: new Uint8Array(file.buffer) } })
     if (forwarder) await queueForward(lead.id, tx)
     await tx.leadActivity.create({ data: { leadId: lead.id, action: 'CREATED' } })
     await notify({ userId: l.ownerId, type: 'LEAD', title: body.type === 'JOB_APPLICATION' ? 'New job application' : 'New enquiry', body: `${body.name} is interested in “${l.title}”.`, link: '/dashboard/leads/', dedupeKey: `lead:${lead.id}` }, tx)
@@ -72,12 +79,19 @@ export async function forwardLead({ id }: { id: string }, job: { last: boolean }
 }
 const AREA = { business: ['BUSINESS', 'SERVICE', 'CLASSIFIED', 'EVENT'], jobs: ['JOB', 'CANDIDATE'], property: ['PROPERTY_SALE', 'PROPERTY_RENT'] } as const
 const LeadQ = Page.extend({ area: z.enum(['business', 'jobs', 'property']).optional(), forward: z.enum(['PENDING', 'FORWARDED', 'FAILED', 'NOT_CONFIGURED', 'NOT_NEEDED']).optional(), status: z.enum(['NEW', 'CONTACTED', 'CONVERTED', 'CLOSED', 'SPAM']).optional(), listingId: z.string().optional(), type: z.enum(['ENQUIRY', 'POPUP', 'WHATSAPP', 'CALL', 'PHONE_REVEAL', 'JOB_APPLICATION']).optional() })
-const inc = { listing: { select: { id: true, title: true, slug: true } }, activities: { orderBy: { createdAt: 'desc' as const } } }
+const inc = { listing: { select: { id: true, title: true, slug: true } }, activities: { orderBy: { createdAt: 'desc' as const } }, resume: { select: { name: true, bytes: true } } }
 const find = async (where: any, q: any) => { const [i, t] = await Promise.all([db.lead.findMany({ where, orderBy: { createdAt: 'desc' }, ...skip(q), include: inc }), db.lead.count({ where })]); return paged(i.map(({ visitorKey, consentText, ...l }) => l), t, q) }
 /* Owners see their lead, not how it travels to the office sheet. */
 const own = async (where: any, q: any) => { const r = await find(where, q); return { ...r, items: r.items.map(({ forwardState, forwardedAt, forwardAttempts, forwardError, ...l }) => l) } }
 const filters = (q: z.infer<typeof LeadQ>) => ({ ...(q.status && { status: q.status }), ...(q.type && { type: q.type }), ...(q.forward && { forwardState: q.forward }), ...(q.area && { listing: { module: { in: [...AREA[q.area]] } } }), ...(q.listingId && { listingId: q.listingId }) })
 route('get', '/me/leads', { tag: 'leads', summary: 'Enquiries on my listings', access: 'user', query: LeadQ, handler: ({ query, user }) => own({ ...filters({ ...query, forward: undefined }), ownerId: user.id }, query) })
+/* Only the listing's owner and staff who may see leads get the file, always as a download and never at a public address. */
+async function sendResume(res: any, where: any) {
+  const l = await db.lead.findFirst({ where, include: { resume: true } }); if (!l?.resume) throw notFound('Resume')
+  const n = l.resume.name; res.set({ 'content-type': l.resume.mime, 'content-disposition': `attachment; filename="${n.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(n).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }).send(Buffer.from(l.resume.data))
+}
+route('get', '/me/leads/:id/resume', { tag: 'leads', summary: 'Download the resume sent to my listing', access: 'user', handler: ({ params, res, user }) => sendResume(res, { id: params.id, ownerId: user.id }) })
+route('get', '/admin/leads/:id/resume', { tag: 'admin leads', summary: 'Download a resume (logged)', access: 'leads.read', async handler({ req, params, res }) { await audit(req, 'lead.resume', 'Lead', params.id); await sendResume(res, { id: params.id }) } })
 const LeadPatch = z.object({ status: z.enum(['NEW', 'CONTACTED', 'CONVERTED', 'CLOSED', 'SPAM']).optional(), note: z.string().trim().max(1000).optional() })
 async function patchLead(where: any, b: z.infer<typeof LeadPatch>, actorId: string) { const l = await db.lead.findFirst({ where }); if (!l) throw notFound('Enquiry'); await db.$transaction([...(b.status ? [db.lead.update({ where: { id: l.id }, data: { status: b.status } })] : []), db.leadActivity.create({ data: { leadId: l.id, actorId, action: b.status ? `STATUS_${b.status}` : 'NOTE', note: b.note } })]) }
 route('patch', '/me/leads/:id', { tag: 'leads', summary: 'Update the follow-up status or add a note', access: 'user', body: LeadPatch, handler: ({ params, body, user }) => patchLead({ id: params.id, ownerId: user.id }, body, user.id) })

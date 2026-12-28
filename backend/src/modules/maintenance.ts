@@ -3,6 +3,7 @@ import { notify } from '../lib/notify.ts'
 import { releaseStale } from '../lib/queue.ts'
 import { setting } from '../lib/settings.ts'
 import { addDays } from '../lib/util.ts'
+import { storage } from '../providers/storage.ts'
 import { runAlerts } from './owner.ts'
 import { setStatus, type Benefits } from './listings.ts'
 /* Safe to run as often as you like: every step looks at the current state and dedupes its messages. */
@@ -22,5 +23,15 @@ export async function maintenance(now = new Date()) {
   /* Personal details in old leads are erased; the anonymous counts stay. */
   const { retentionDays } = await setting('lead')
   await db.lead.updateMany({ where: { createdAt: { lt: addDays(now, -retentionDays) }, anonymisedAt: null }, data: { name: null, phone: null, message: null, visitorKey: null, anonymisedAt: now } })
+  await db.resume.deleteMany({ where: { lead: { anonymisedAt: { not: null } } } })
+  await tidyVideos(now)
   await db.session.deleteMany({ where: { expiresAt: { lt: now } } }); await db.authTicket.deleteMany({ where: { expiresAt: { lt: addDays(now, -1) } } }); await db.rateLimit.deleteMany({ where: { windowStart: { lt: addDays(now, -2) } } }); await db.otpChallenge.deleteMany({ where: { createdAt: { lt: addDays(now, -90) } } }); await db.backgroundJob.deleteMany({ where: { status: 'DONE', createdAt: { lt: addDays(now, -14) } } })
+}
+/* Videos fill the disk quickly. One that was uploaded but never used goes after two days. One in use goes only when the owner set a number of days in Settings. */
+async function tidyVideos(now: Date) {
+  const { videoKeepDays: days } = await setting('uploads'), video = { mime: { startsWith: 'video/' } }
+  const old = await db.media.findMany({ where: { ...video, OR: [{ listingImage: null, diaryMedia: null, createdAt: { lt: addDays(now, -2) } }, ...(days ? [{ createdAt: { lt: addDays(now, -days) } }] : [])] }, take: 200 })
+  for (const m of old) { await db.$transaction([db.listingImage.deleteMany({ where: { mediaId: m.id } }), db.diaryMedia.deleteMany({ where: { mediaId: m.id } }), db.media.delete({ where: { id: m.id } })]); await storage.remove(m.key).catch((e) => console.error('[media] file not removed', m.key, e.message)) }
+  /* A post whose only video is gone has nothing left to show. */
+  if (old.length) await db.diaryPost.updateMany({ where: { published: true, media: { none: {} } }, data: { published: false } })
 }

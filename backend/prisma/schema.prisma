@@ -371,6 +371,7 @@ model Media {
   height    Int?
   createdAt DateTime @default(now())
   listingImage ListingImage?
+  diaryMedia   DiaryMedia?
 
   @@index([ownerId])
 }
@@ -531,10 +532,65 @@ model Lead {
   createdAt    DateTime   @default(now())
   listing      Listing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
   activities   LeadActivity[]
+  resume       Resume?
 
   @@index([ownerId, createdAt])
   @@index([listingId, visitorKey, type])
   @@index([forwardState, createdAt])
+}
+
+/// The file a job applicant sent. Kept in the database, never in the public photo folder
+model Resume {
+  leadId    String   @id
+  name      String
+  mime      String   @db.VarChar(100)
+  bytes     Int
+  data      Bytes    @db.MediumBlob
+  createdAt DateTime @default(now())
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+}
+
+// ───────────── HK Diaries ─────────────
+model DiaryPost {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  title       String
+  caption     String?   @db.Text
+  category    String    @db.VarChar(40)
+  published   Boolean   @default(false)
+  featured    Boolean   @default(false)
+  publishedAt DateTime?
+  views       Int       @default(0)
+  likes       Int       @default(0)
+  authorId    String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  media       DiaryMedia[]
+  visitors    DiaryVisitor[]
+
+  @@index([published, publishedAt])
+}
+
+model DiaryMedia {
+  mediaId   String    @id
+  postId    String
+  sortOrder Int       @default(0)
+  post      DiaryPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  media     Media     @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@index([postId])
+}
+
+/// One row per visitor and post, so a view and a like count once
+model DiaryVisitor {
+  postId     String
+  visitorKey String    @db.VarChar(64)
+  viewed     Boolean   @default(false)
+  liked      Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  post       DiaryPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([postId, visitorKey])
 }
 
 model LeadActivity {

@@ -10,7 +10,7 @@ export function AppState({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={{ me, ready, meta, metaError, loadMeta, refresh, signedIn: async (r) => { await setToken(r.token); setMe(r.user) }, signOut: async () => { await api('POST', '/auth/logout').catch(() => {}); await setToken(null); setMe(null) } }}>{children}</Ctx.Provider>
 }
 /* Public listings are kept on the phone, so the last ones seen can still be read without a connection. Nothing private is kept this way. */
-const PUBLIC = /^\/(listings|meta|content)/
+const PUBLIC = /^\/(listings|meta|content|diaries)/
 export function useLoad<T = any>(path: string | null) {
   const [data, set] = useState<T>(), [error, err] = useState<string>(), [loading, load] = useState(false), [old, setOld] = useState(false)
   const run = useCallback(async () => { if (!path) return; load(true); try { const d = await api<T>('GET', path); set(d); err(undefined); setOld(false); if (PUBLIC.test(path)) AsyncStorage.setItem('c:' + path, JSON.stringify(d)).catch(() => {}) } catch (e: any) { const kept = e.code === 'OFFLINE' && PUBLIC.test(path) ? await AsyncStorage.getItem('c:' + path).catch(() => null) : null; if (kept) { set(JSON.parse(kept)); setOld(true); err(undefined) } else err(e.message) } finally { load(false) } }, [path])
