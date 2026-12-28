@@ -8,12 +8,16 @@ on:
 jobs:
   update:
     name: Send the new screens to the test app
-    type: update
     environment: preview
     env:
       EXPO_PUBLIC_API_URL: https://api.hellokakinada.in
       EXPO_PUBLIC_WEB_URL: https://new.hellokakinada.in
       EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: 697268748501-5ii3d340o8cbh5pl85h9ceml901gsdfm.apps.googleusercontent.com
-    params:
-      channel: preview
-      platform: android
+    steps:
+      - uses: eas/checkout
+      - name: Install
+        working_directory: ./app
+        run: npm ci
+      - name: Send
+        working_directory: ./app
+        run: npx --yes eas-cli@latest update --channel preview --platform android --environment preview --message "$(git log -1 --pretty=%s | cut -c1-200)" --non-interactive
