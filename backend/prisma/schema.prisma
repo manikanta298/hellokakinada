@@ -376,11 +376,45 @@ model Media {
   bytes     Int
   width     Int?
   height    Int?
+  /// Who really sent the file. `ownerId` is who may use it, and moves with the listing. Empty when that was never recorded.
+  uploaderId   String?
+  /// USER, ADMIN or IMPORT
+  uploadedAs   String? @db.VarChar(10)
+  originalName String? @db.VarChar(255)
   createdAt DateTime @default(now())
   listingImage ListingImage?
   diaryMedia   DiaryMedia?
+  bannerDesktop HomeBanner[] @relation("desktop")
+  bannerTablet  HomeBanner[] @relation("tablet")
+  bannerMobile  HomeBanner[] @relation("mobile")
 
   @@index([ownerId])
+  @@index([createdAt])
+  @@index([uploaderId])
+}
+
+/// The site's own pictures at the top of the homepage. Paid ads are a separate thing: see Advertisement.
+model HomeBanner {
+  id         String    @id @default(cuid())
+  title      String    @db.VarChar(100)
+  heading    String?   @db.VarChar(100)
+  subtitle   String?   @db.VarChar(200)
+  buttonText String?   @db.VarChar(40)
+  targetUrl  String?   @db.Text
+  desktopId  String?
+  tabletId   String?
+  mobileId   String?
+  sortOrder  Int       @default(0)
+  startsAt   DateTime?
+  endsAt     DateTime?
+  active     Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  desktop    Media?    @relation("desktop", fields: [desktopId], references: [id], onDelete: SetNull)
+  tablet     Media?    @relation("tablet", fields: [tabletId], references: [id], onDelete: SetNull)
+  mobile     Media?    @relation("mobile", fields: [mobileId], references: [id], onDelete: SetNull)
+
+  @@index([active, sortOrder])
 }
 
 model ListingStatusHistory {

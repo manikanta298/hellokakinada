@@ -105,6 +105,11 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - **Asked for next, not started, each needs the owner's go-ahead:** a cleaner white design like Vizag Forever with a few light 3D effects and no lag (home page sample first), and a chat helper without outside AI (scripted answers, search of our listings, WhatsApp for some topics, email for what it cannot answer).
 
 
+## Banners and Media Gallery (28 Dec 2026)
+- **Banners:** `backend/src/modules/banners.ts`, Admin → Website Management → Banner Management, `frontend/components/home-banner.tsx` below the search box. One picture each for desktop, tablet and mobile; a missing size uses the nearest one, and the whole picture is always shown. Order, dates, on/off, optional slider (`banner` setting). Paid banners stay under Ads. Permission `banners.write`.
+- **Media Gallery:** `backend/src/modules/gallery.ts`. Lists every record in `Media` and `Resume`; "Check now" compares with the storage itself. Reading needs `media.read`, deleting `media.delete`, resumes also `leads.read`. A file in use needs a second yes; files in ads and content pages must be replaced there first. The job `media.remove` retries a failed removal.
+- **Uploader:** stored for every new upload (`uploaderId`, `uploadedAs`, `originalName`). `Media.ownerId` moves with the listing, so older files show an uploader only where records prove it; the rest say "Unknown uploader". Never guess.
+
 ## Security and load balancing (28 Dec 2026)
 - **Guard:** `backend/src/lib/guard.ts` runs before everything: shut-out addresses, attack-tool addresses, 3,000 requests a minute per address, “Visitors can only look”. What was tried is in `SecurityEvent`, addresses in `BlockedIp`. Alerts go by email and in the panel to staff with `audit.read`.
 - **Security page** in the admin panel: last 24 hours, staff signed in, sign out all staff, visitors can only look, shut out an address.

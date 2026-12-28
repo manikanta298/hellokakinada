@@ -52,6 +52,6 @@ route('post', '/admin/listings/import', { tag: 'admin listings', summary: 'Impor
 } })
 export async function fetchListingImages({ listingId, urls }: { listingId: string; urls: string[] }) {
   const l = await db.listing.findUnique({ where: { id: listingId }, include: { images: true } }); if (!l || l.images.length) return
-  const errors: string[] = []; let n = 0; for (const u of urls) try { const m = await storeImage(await fetchImage(u), l.ownerId); await db.listingImage.create({ data: { listingId, mediaId: m.id, sortOrder: n++ } }) } catch (e: any) { errors.push(`${u}: ${e.message}`) }
+  const errors: string[] = []; let n = 0; for (const u of urls) try { const m = await storeImage(await fetchImage(u), l.ownerId, { as: 'IMPORT', name: u.split(/[?#]/)[0].split('/').at(-1) }); await db.listingImage.create({ data: { listingId, mediaId: m.id, sortOrder: n++ } }) } catch (e: any) { errors.push(`${u}: ${e.message}`) }
   if (!n && errors.length) throw new Error(errors.join('; '))
 }

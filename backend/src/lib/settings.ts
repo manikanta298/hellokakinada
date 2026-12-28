@@ -8,6 +8,8 @@ export const settingSchemas = {
   payments: z.object({ refundsEnabled: z.boolean(), expiryReminderDays: z.number().int().min(1) }),
   whatsapp: z.object({ quietStartHour: z.number().min(0).max(23), quietEndHour: z.number().min(0).max(23), maxPerContact7Days: z.number().int().min(1), batchSize: z.number().int().min(1).max(500), sendsPerSecond: z.number().min(0.1).max(80), highVolumeThreshold: z.number().int().min(1), pauseFailurePercent: z.number().min(1).max(100), pauseMinSample: z.number().int().min(5), duplicateDays: z.number().int().min(0), marketingPaise: z.number().min(0), utilityPaise: z.number().min(0) }),
   security: z.object({ autoBlock: z.boolean() }),
+  /* Homepage banners: one after another, or only the first. */
+  banner: z.object({ slider: z.boolean(), seconds: z.number().int().min(3).max(30) }),
   uploads: z.object({ photoMb: z.number().int().min(1).max(30), videoMb: z.number().int().min(5).max(500), videoKeepDays: z.number().int().min(0) }),
   /* Build numbers of the Android app. Below `minBuild` the app asks for an update and shows nothing else. */
   app: z.object({ latestBuild: z.number().int().min(0), minBuild: z.number().int().min(0), storeUrl: z.string().refine((v) => !v || /^https:\/\//.test(v), 'Use an address that starts with https://') }).refine((v) => v.minBuild <= v.latestBuild, { path: ['minBuild'], message: 'The oldest allowed build cannot be newer than the newest one.' }),
@@ -21,6 +23,7 @@ export const defaults: Settings = {
   payments: { refundsEnabled: false, expiryReminderDays: 7 },
   whatsapp: { quietStartHour: 21, quietEndHour: 9, maxPerContact7Days: 2, batchSize: 50, sendsPerSecond: 10, highVolumeThreshold: 1000, pauseFailurePercent: 15, pauseMinSample: 50, duplicateDays: 7, marketingPaise: 86.31, utilityPaise: 11.5 },
   security: { autoBlock: true },
+  banner: { slider: true, seconds: 6 },
   uploads: { photoMb: 15, videoMb: 100, videoKeepDays: 0 },
   app: { latestBuild: 0, minBuild: 0, storeUrl: 'https://play.google.com/store/apps/details?id=in.hellokakinada.app' },
   site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '' },
