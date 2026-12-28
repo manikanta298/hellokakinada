@@ -1,0 +1,16 @@
+# Started by hand, after the change was seen in the test app: sends it to everyone who has the app from the Play Store.
+name: Update everyone
+on:
+  workflow_dispatch: {}
+jobs:
+  update:
+    name: Send the new screens to everyone
+    type: update
+    environment: production
+    env:
+      EXPO_PUBLIC_API_URL: https://api.hellokakinada.in
+      EXPO_PUBLIC_WEB_URL: https://hellokakinada.in
+      EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: 697268748501-5ii3d340o8cbh5pl85h9ceml901gsdfm.apps.googleusercontent.com
+    params:
+      channel: production
+      platform: android
