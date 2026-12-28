@@ -9,3 +9,5 @@ uploads
 *.tsbuildinfo
 /android
 /ios
+
+google-services.json
