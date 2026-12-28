@@ -29,7 +29,7 @@ export function workInside() {
   let stop = false, last = 0; const nap = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
   void (async () => { while (!stop) {
     if (Date.now() - last > 60_000) { last = Date.now(); await safe('burst', () => burst(45_000)) }
-    while (!stop && (await safe('jobs', () => runNext(handlers)))) { /* until none is waiting */ }
+    let n = 0; while (!stop && (await safe('jobs', () => runNext(handlers)))) n++; if (n && env.NODE_ENV !== 'test') console.log(`[jobs] ${n} done`)
     await nap(3000)
   } })()
   return () => { stop = true }
@@ -47,6 +47,7 @@ export async function burst(ms = 50_000) {
         if (Date.now() < end - 15_000) await withLock(c, 'whatsapp', async () => { const n = Number(await safe('whatsapp', () => sendTick())); if (n) { done.messages += n; idle = false } })
       }
     })
+    if (done.jobs && env.NODE_ENV !== 'test') console.log(`[jobs] ${done.jobs} done`)
     return { ran, ...done }
   } finally { await c.end().catch(() => {}) }
 }

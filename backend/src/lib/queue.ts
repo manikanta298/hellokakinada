@@ -16,6 +16,7 @@ export async function runNext(handlers: Record<string, Handler>): Promise<boolea
     await db.backgroundJob.update({ where: { id: job.id }, data: { status: 'DONE', lockedBy: null, uniqueKey: null } })
   } catch (e: any) {
     const dead = job.attempts >= job.maxAttempts || e?.permanent
+    if (process.env.NODE_ENV !== 'test') console.error(`[jobs] ${job.type}, try ${job.attempts}${dead ? ' (given up)' : ''}: ${String(e?.message ?? e).replace(/[\w.+-]+@[\w.-]+/g, '(email)').replace(/ExponentPushToken\[[^\]]*\]/g, '(phone)').slice(0, 300)}`)
     await db.backgroundJob.update({ where: { id: job.id }, data: { status: dead ? 'DEAD' : 'QUEUED', lockedBy: null, lastError: String(e?.message ?? e).slice(0, 2000), runAt: new Date(Date.now() + 2 ** job.attempts * 5000) } })
   }
   return true
