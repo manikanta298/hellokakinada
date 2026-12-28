@@ -1012,6 +1012,26 @@ model Setting {
   updatedAt DateTime @updatedAt
 }
 
+model SecurityEvent {
+  id        String   @id @default(cuid())
+  kind      String   @db.VarChar(40)
+  serious   Boolean  @default(false)
+  ip        String?  @db.VarChar(64)
+  userId    String?
+  detail    String?  @db.VarChar(300)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([kind, createdAt])
+}
+
+model BlockedIp {
+  ip        String   @id @db.VarChar(64)
+  reason    String
+  until     DateTime
+  createdAt DateTime @default(now())
+}
+
 model AuditLog {
   id        String   @id @default(cuid())
   actorId   String?

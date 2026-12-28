@@ -1,6 +1,6 @@
 import { OAuth2Client } from 'google-auth-library'
 import { z } from 'zod'
-import { env } from '../config.ts'
+import { env, isProd } from '../config.ts'
 import { audit } from '../lib/audit.ts'
 import { clearSession, startSession } from '../lib/auth.ts'
 import { hashPassword, sha256, token, verifyPassword } from '../lib/crypto.ts'
@@ -8,13 +8,16 @@ import { db, json } from '../lib/db.ts'
 import { ApiError, bad, conflict, notFound } from '../lib/errors.ts'
 import { route } from '../lib/http.ts'
 import { NOTIFICATION_TYPES } from '../lib/notify.ts'
+import { deviceMark, knownDevice, security, strike } from '../lib/guard.ts'
 import { hit } from '../lib/ratelimit.ts'
 import { byEmail } from '../providers/sms.ts'
 import { mobile as mob, parseMobile, uniqueSlug, maskEmail, maskPhone } from '../lib/util.ts'
 import { requestOtp, useTicket, verifyOtp } from './otp.ts'
 import { linkContact } from './whatsapp.ts'
 
-export const Password = z.string().min(8, 'Use at least 8 characters.').max(200)
+/* The passwords tried first by anyone who guesses. */
+const COMMON = /^(.)\1+$|^(012|123|234|987|876)\d+$|^(pass(word)?|qwerty|welcome|admin|kakinada|hellokakinada|iloveyou|abc|india|krishna|letmein)[\W_]*\d*[\W_]*$/i
+export const Password = z.string().min(8, 'Use at least 8 characters.').max(200).refine((p) => !COMMON.test(p), 'This password is easy to guess. Choose another.')
 const Name = z.string().trim().min(2, 'Enter your name.').max(100)
 const Email = z.email('Enter a valid email address.').transform((e) => e.toLowerCase())
 const makeTicket = async (kind: string, data: object) => { const t = token(); await db.authTicket.create({ data: { tokenHash: sha256(t), kind, data: data as any, expiresAt: new Date(Date.now() + 20 * 60_000) } }); return t }
@@ -94,6 +97,7 @@ route('post', '/auth/login', { tag, summary: 'Sign in with mobile or email and p
   await hit(`login:ip:${req.ip}`, 50, 900); await hit(`login:id:${m ?? id}`, 10, 900)
   const u = await db.user.findFirst({ where: m ? { mobile: m } : { email: id } })
   const v = await verifyPassword(body.password, u?.passwordHash ?? null)
+  if (!u || !v.ok) { void security('LOGIN_FAILED', req, undefined, u?.id); strike(req, 'Guessed passwords', 30) }
   if (!u || !v.ok) throw new ApiError(401, 'BAD_LOGIN', 'The mobile number, email or password is not correct.')
   if (u.status !== 'ACTIVE') throw new ApiError(403, 'SUSPENDED', 'This account is suspended. Please contact support.')
   if (v.upgrade) await db.user.update({ where: { id: u.id }, data: { passwordHash: await hashPassword(body.password) } })
@@ -191,6 +195,7 @@ route('post', '/admin/auth/login', { tag: 'admin auth', summary: 'Admin sign-in,
   const id = body.identifier.trim().toLowerCase(), m = parseMobile(id)
   await hit(`alogin:ip:${req.ip}`, 20, 900); await hit(`alogin:id:${m ?? id}`, 8, 900)
   const u = await db.user.findFirst({ where: { ...(m ? { mobile: m } : { email: id }), status: 'ACTIVE' } }), v = await verifyPassword(body.password, u?.passwordHash ?? null)
+  if (!u?.adminRoleId || !u.mobile || !v.ok) { void security('ADMIN_FAILED', req, u?.adminRoleId ? `For ${u.name}` : 'For someone who is not staff'); strike(req, 'Guessed admin passwords', 10) }
   if (!u?.adminRoleId || !u.mobile || !v.ok) throw new ApiError(401, 'BAD_LOGIN', 'These sign-in details are not correct.')
   if (!byEmail()) return { ...(await requestOtp(req, u.mobile, 'ADMIN_LOGIN')), sentTo: maskPhone(u.mobile) }
   if (!u.email || !u.emailVerifiedAt) throw bad('NO_EMAIL', 'This staff account has no confirmed email for the code. The owner can set ADMIN_EMAIL on the server.')
@@ -198,8 +203,10 @@ route('post', '/admin/auth/login', { tag: 'admin auth', summary: 'Admin sign-in,
 } })
 route('post', '/admin/auth/verify', { tag: 'admin auth', summary: 'Admin sign-in, step 2', access: 'public', body: z.object({ challengeId: z.string(), code: z.string().regex(/^\d{6}$/) }), async handler({ req, res, body }) {
   await hit(`otpv:ip:${req.ip}`, 60, 3600)
-  const r = await verifyOtp(body.challengeId, body.code); if (r.purpose !== 'ADMIN_LOGIN') throw bad('OTP_EXPIRED', 'Please start again.')
+  const r = await verifyOtp(body.challengeId, body.code).catch(async (e) => { const c = await db.otpChallenge.findUnique({ where: { id: body.challengeId } }); if (c?.purpose === 'ADMIN_LOGIN') void security('ADMIN_CODE_FAILED', req, e.code === 'OTP_EXPIRED' ? 'Code expired or tried too often' : 'Wrong code'); throw e }); if (r.purpose !== 'ADMIN_LOGIN') throw bad('OTP_EXPIRED', 'Please start again.')
   const u = await db.user.findFirst({ where: { mobile: (await useTicket(r.ticket, 'ADMIN_LOGIN')).mobile, status: 'ACTIVE', adminRoleId: { not: null } } }); if (!u) throw notFound('Account')
+  if (!knownDevice(u.id, req.cookies?.hk_device)) void security('ADMIN_NEW_DEVICE', req, `${u.name}, ${(req.get('user-agent') ?? 'unknown device').slice(0, 200)}`, u.id)
+  res.cookie('hk_device', deviceMark(u.id), { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/v1/admin/auth', maxAge: 365 * 86400_000 })
   await startSession(req, res, u.id, 'ADMIN'); await db.auditLog.create({ data: { actorId: u.id, action: 'admin.login', entity: 'User', entityId: u.id, ip: req.ip } })
 } })
 route('get', '/admin/auth/me', { tag: 'admin auth', summary: 'Current staff member', access: 'admin', handler: ({ req, user }) => ({ id: user.id, name: user.name, permissions: [...req.auth!.permissions] }) })

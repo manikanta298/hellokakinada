@@ -28,6 +28,8 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   /* Cookies are sent by the browser on its own, so a change made with one must come from our own pages. */
   if (!bearer && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !origins.has(req.get('origin') ?? '')) throw new ApiError(403, 'BAD_ORIGIN', 'This request did not come from Hello Kakinada.')
   const s = await db.session.findUnique({ where: { tokenHash: sha256(raw) }, include: { user: { include: { adminRole: true } } } })
+  /* The admin panel signs out by itself after two hours without use. */
+  if (s?.kind === 'ADMIN' && Date.now() - s.lastSeenAt.getTime() > 2 * 3600_000) { await db.session.deleteMany({ where: { id: s.id } }); return next() }
   if (!s || s.expiresAt < new Date() || s.kind !== want || s.user.status !== 'ACTIVE' || (s.kind === 'ADMIN' && !s.user.adminRole)) return next()
   if (Date.now() - s.lastSeenAt.getTime() > 600_000) await db.session.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } })
   const { adminRole, ...user } = s.user

@@ -10,7 +10,7 @@ const GROUPS: [string, [string, string, string?][]][] = [
   ['Money', [['/payments', 'Payments', 'payments.read'], ['/subscriptions', 'Subscriptions', 'payments.read'], ['/ads', 'Ads', 'ads.write'], ['/plans', 'Plans and packages', 'plans.write']]],
   ['Messages', [['/notifications', 'Notifications', 'notifications.send'], ['/whatsapp', 'WhatsApp campaigns', 'whatsapp.campaigns'], ['/contacts', 'WhatsApp contacts', 'whatsapp.contacts']]],
   ['Website', [['/diaries', 'HK Diaries', 'diaries.write'], ['/categories', 'Categories', 'taxonomy.write'], ['/locations', 'Locations and profiles', 'taxonomy.write'], ['/content', 'Pages and redirects', 'content.write'], ['/old-site', 'Old website', 'settings.write']]],
-  ['Control', [['/roles', 'Staff roles', 'roles.write'], ['/integrations', 'Integrations', 'settings.write'], ['/sms', 'Sign-in codes', 'audit.read'], ['/settings', 'Settings', 'settings.write'], ['/audit', 'Audit log', 'audit.read']]]]
+  ['Control', [['/security', 'Security', 'audit.read'], ['/roles', 'Staff roles', 'roles.write'], ['/integrations', 'Integrations', 'settings.write'], ['/sms', 'Sign-in codes', 'audit.read'], ['/settings', 'Settings', 'settings.write'], ['/audit', 'Audit log', 'audit.read']]]]
 const NAV = GROUPS.flatMap(([, x]) => x)
 /* The water line of the bay: the one decorative mark, used at sign-in and at the foot of the menu. */
 const Waves = ({ className }: { className: string }) => <svg aria-hidden viewBox="0 0 800 160" preserveAspectRatio="none" className={className}>{[[40, .1], [70, .14], [100, .2]].map(([y, o]) => <path key={y} fill="#7fe0dc" fillOpacity={o} d={`M0 ${y} C 130 ${y - 34}, 260 ${y + 30}, 400 ${y} S 670 ${y - 32}, 800 ${y} V160 H0Z`} />)}</svg>

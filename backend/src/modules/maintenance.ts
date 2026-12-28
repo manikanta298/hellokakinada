@@ -25,6 +25,7 @@ export async function maintenance(now = new Date()) {
   await db.lead.updateMany({ where: { createdAt: { lt: addDays(now, -retentionDays) }, anonymisedAt: null }, data: { name: null, phone: null, message: null, visitorKey: null, anonymisedAt: now } })
   await db.resume.deleteMany({ where: { lead: { anonymisedAt: { not: null } } } })
   await tidyVideos(now)
+  await db.securityEvent.deleteMany({ where: { createdAt: { lt: addDays(now, -90) } } }); await db.blockedIp.deleteMany({ where: { until: { lt: now } } }); await db.setting.deleteMany({ where: { key: { startsWith: 'sec:' }, updatedAt: { lt: addDays(now, -3) } } })
   await db.session.deleteMany({ where: { expiresAt: { lt: now } } }); await db.authTicket.deleteMany({ where: { expiresAt: { lt: addDays(now, -1) } } }); await db.rateLimit.deleteMany({ where: { windowStart: { lt: addDays(now, -2) } } }); await db.otpChallenge.deleteMany({ where: { createdAt: { lt: addDays(now, -90) } } }); await db.backgroundJob.deleteMany({ where: { status: 'DONE', createdAt: { lt: addDays(now, -14) } } })
 }
 /* Videos fill the disk quickly. One that was uploaded but never used goes after two days. One in use goes only when the owner set a number of days in Settings. */

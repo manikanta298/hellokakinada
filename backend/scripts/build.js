@@ -3,4 +3,4 @@
 import { rmSync } from 'node:fs'
 import { build } from 'esbuild'
 rmSync('dist', { recursive: true, force: true })
-await build({ entryPoints: ['src/server.ts', 'scripts/apply-migrations.ts', 'prisma/seed.ts'], outdir: 'dist', entryNames: '[name]', chunkNames: '[name]-[hash]', bundle: true, splitting: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', sourcemap: true, logLevel: 'info' })
+await build({ entryPoints: ['src/server.ts', 'src/worker.ts', 'scripts/apply-migrations.ts', 'prisma/seed.ts'], outdir: 'dist', entryNames: '[name]', chunkNames: '[name]-[hash]', bundle: true, splitting: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', sourcemap: true, logLevel: 'info' })

@@ -1,0 +1,66 @@
+# The whole site on any server with Docker: see docs/MOVE.md
+#   docker compose up -d --build                      start or update
+#   docker compose up -d --scale api=4 --scale web=3  more copies when it is busy
+name: hellokakinada
+x-api: &api
+  image: hk-api
+  env_file: .env
+  environment: &apienv
+    DATABASE_URL: mysql://hk:${DB_PASSWORD:?}@db:3306/hk
+    API_URL: https://${API_HOST:?}
+    WEB_URL: https://${WEB_HOST:?}
+    ADMIN_URL: https://${ADMIN_HOST:?}
+    TRUST_PROXY: "1"
+    MIGRATE_ON_START: "0"
+  volumes: [uploads:/data/uploads]
+  restart: always
+  networks: [inside]
+services:
+  # Takes every visit, holds the certificates and spreads the load over the healthy copies
+  balancer:
+    image: caddy:2
+    restart: always
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: { API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", ADMIN_HOST: "${ADMIN_HOST}" }
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, certs:/data]
+    networks: [inside]
+    depends_on: [api, web, admin]
+  # Updates the database once, before any copy of the API starts
+  migrate:
+    <<: *api
+    build: ../backend
+    restart: "no"
+    command: ["node", "dist/apply-migrations.js"]
+    depends_on: { db: { condition: service_healthy } }
+  api:
+    <<: *api
+    deploy: { replicas: 2 }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  worker:
+    <<: *api
+    command: ["node", "dist/worker.js"]
+    healthcheck: { disable: true }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  web:
+    image: hk-web
+    build: { context: ../frontend, args: { NEXT_PUBLIC_API_URL: "https://${API_HOST}", NEXT_PUBLIC_SITE_URL: "https://${WEB_HOST}", NEXT_PUBLIC_GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}", NEXT_PUBLIC_GTM_ID: "${GTM_ID:-}", NEXT_PUBLIC_GA_ID: "${GA_ID:-}", NEXT_PUBLIC_CLARITY_ID: "${CLARITY_ID:-}", NEXT_PUBLIC_ADSENSE_CLIENT: "${ADSENSE_CLIENT:-}", NEXT_PUBLIC_ONESIGNAL_APP_ID: "${ONESIGNAL_WEB_APP_ID:-}" } }
+    environment: { API_INTERNAL_URL: http://api:4000, NEXT_PUBLIC_API_URL: "https://${API_HOST}", NEXT_PUBLIC_SITE_URL: "https://${WEB_HOST}" }
+    deploy: { replicas: 2 }
+    restart: always
+    networks: [inside]
+  admin:
+    image: hk-admin
+    build: { context: ../admin, args: { NEXT_PUBLIC_API_URL: "https://${API_HOST}", NEXT_PUBLIC_SITE_URL: "https://${WEB_HOST}" } }
+    restart: always
+    networks: [inside]
+  # Not reachable from the internet. For a cloud database, remove this service and set DATABASE_URL
+  db:
+    image: mariadb:11
+    restart: always
+    environment: { MARIADB_DATABASE: hk, MARIADB_USER: hk, MARIADB_PASSWORD: "${DB_PASSWORD}", MARIADB_RANDOM_ROOT_PASSWORD: "1" }
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes: [db:/var/lib/mysql]
+    healthcheck: { test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"], interval: 5s, timeout: 5s, retries: 30 }
+    networks: [inside]
+networks: { inside: {} }
+volumes: { db: {}, uploads: {}, certs: {} }

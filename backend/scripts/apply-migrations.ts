@@ -26,4 +26,4 @@ export async function migrate() {
     }
   } finally { await db.query('SELECT RELEASE_LOCK(?)', [lock]).catch(() => {}); await db.end() }
 }
-if (process.argv[1]?.endsWith('apply-migrations.ts')) await migrate()
+if (/apply-migrations\.(ts|js)$/.test(process.argv[1] ?? '')) await migrate()
