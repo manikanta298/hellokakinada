@@ -12,6 +12,7 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://bold-mediumseagreen-jay-90.hostingersite.com",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "697268748501-5ii3d340o8cbh5pl85h9ceml901gsdfm.apps.googleusercontent.com",
         "EXPO_PUBLIC_WEB_URL": "https://mindful-lightgreen-rabbit-92.hostingersite.com"
       },
       "environment": "preview"
@@ -20,6 +21,7 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.hellokakinada.in",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "697268748501-5ii3d340o8cbh5pl85h9ceml901gsdfm.apps.googleusercontent.com",
         "EXPO_PUBLIC_WEB_URL": "https://hellokakinada.in"
       },
       "environment": "production"

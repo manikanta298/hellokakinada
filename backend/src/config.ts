@@ -17,7 +17,8 @@ const Env = z.object({
   WHATSAPP_ACCESS_TOKEN: s, WHATSAPP_APP_SECRET: s, WHATSAPP_VERIFY_TOKEN: s, WHATSAPP_API_VERSION: z.string().default('v24.0'),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'), UPLOAD_DIR: z.string().default('./uploads'),
   S3_ENDPOINT: s, S3_BUCKET: s, S3_ACCESS_KEY_ID: s, S3_SECRET_ACCESS_KEY: s, S3_PUBLIC_URL: s,
-  GOOGLE_CLIENT_IDS: s,
+  /* The public id of our Google project (Firebase “Hello Kakinada”). It is no secret: every browser and app sees it. */
+  GOOGLE_CLIENT_IDS: z.string().default('').transform((v) => v || (process.env.NODE_ENV === 'test' ? '' : '697268748501-5ii3d340o8cbh5pl85h9ceml901gsdfm.apps.googleusercontent.com')),
   /* Where enquiries are copied: off, webhook (a Google Apps Script web app) or sheets (Google Sheets API with a service account). */
   LEAD_FORWARD_PROVIDER: z.enum(['off', 'webhook', 'sheets']).default('off'), LEAD_WEBHOOK_URL: s, LEAD_WEBHOOK_SECRET: s, GOOGLE_SHEET_ID: s, GOOGLE_SHEET_TAB: z.string().default('Leads'),
   ONESIGNAL_APP_ID: s, ONESIGNAL_API_KEY: s, GOOGLE_SERVICE_ACCOUNT_JSON: s, GA4_PROPERTY_ID: s, MSG91_WEBHOOK_SECRET: s, CRON_SECRET: s, API_DOCS: s,
