@@ -122,3 +122,4 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - **The app never links to paid plans.** Terms, privacy and contact open inside the app (`app/app/page/[slug].tsx`), from the admin panel's pages `terms-conditions` and `privacy-policy`.
 - Decisions: the owner's own personal Play account (12 testers for 14 days), one Gmail for Play, Firebase and Expo. App ID `in.hellokakinada.app`.
 - Still needed: owner's approval of the privacy and terms drafts, support phone and email, Firebase project, demo login for Google's reviewers, removal of sample listings, `api.hellokakinada.in` (needs his OK).
+- **App opening:** the owner's logo animation (`app/assets/intro.mp4`, his 6 s file cut to 3.3 s without sound) plays on a fresh start (`app/components/intro.tsx`). The system splash is plain white so that the icon does not flash first. In the next app build.
