@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { db, json } from './db.ts'
+export const HOME = ['jobs', 'shops', 'rent', 'sale', 'diaries', 'events', 'services', 'news', 'categories', 'areas', 'post', 'numbers'] as const
 /* Every rule an administrator can change lives here, with its starting value. */
 export const settingSchemas = {
   otp: z.object({ expirySec: z.number().int().min(60).max(1800), resendSec: z.array(z.number().int().min(10)).min(1), maxAttempts: z.number().int().min(3).max(10), perNumberHour: z.number().int().min(1), perNumberDay: z.number().int().min(1), perIpHour: z.number().int().min(1) }),
@@ -10,6 +11,8 @@ export const settingSchemas = {
   security: z.object({ autoBlock: z.boolean() }),
   /* Homepage banners: one after another, or only the first. */
   banner: z.object({ slider: z.boolean(), seconds: z.number().int().min(3).max(30) }),
+  /* What the homepage shows, in this order. A section with nothing in it is left out by the website. */
+  home: z.object({ headline: z.string().trim().min(3, 'Write a headline.').max(80), sections: z.array(z.object({ key: z.enum(HOME), on: z.boolean(), title: z.string().trim().min(2, 'Give every section a name.').max(60) })).refine((v) => new Set(v.map((x) => x.key)).size === HOME.length && v.length === HOME.length, 'Send every section once.'), numbers: z.array(z.object({ number: z.string().trim().regex(/^\+?[0-9 ]{3,16}$/, 'A phone number has only digits.'), label: z.string().trim().min(2, 'Say whose number it is.').max(30) })).max(14) }),
   uploads: z.object({ photoMb: z.number().int().min(1).max(30), videoMb: z.number().int().min(5).max(500), videoKeepDays: z.number().int().min(0) }),
   /* Build numbers of the Android app. Below `minBuild` the app asks for an update and shows nothing else. */
   app: z.object({ latestBuild: z.number().int().min(0), minBuild: z.number().int().min(0), storeUrl: z.string().refine((v) => !v || /^https:\/\//.test(v), 'Use an address that starts with https://') }).refine((v) => v.minBuild <= v.latestBuild, { path: ['minBuild'], message: 'The oldest allowed build cannot be newer than the newest one.' }),
@@ -24,6 +27,7 @@ export const defaults: Settings = {
   whatsapp: { quietStartHour: 21, quietEndHour: 9, maxPerContact7Days: 2, batchSize: 50, sendsPerSecond: 10, highVolumeThreshold: 1000, pauseFailurePercent: 15, pauseMinSample: 50, duplicateDays: 7, marketingPaise: 86.31, utilityPaise: 11.5 },
   security: { autoBlock: true },
   banner: { slider: true, seconds: 6 },
+  home: { headline: 'What do you need in Kakinada today?', sections: ([['jobs', 'Latest jobs'], ['shops', 'Shops and businesses'], ['rent', 'Homes for rent'], ['sale', 'Property for sale'], ['diaries', 'HK Diaries'], ['events', 'Events in Kakinada'], ['services', 'Local services'], ['news', 'Local news'], ['categories', 'All categories'], ['areas', 'Find by area'], ['post', 'Own a business in Kakinada?'], ['numbers', 'Important numbers']] as const).map(([key, title]) => ({ key, title, on: true })), numbers: [['112', 'Emergency'], ['100', 'Police'], ['108', 'Ambulance'], ['101', 'Fire'], ['1912', 'Electricity'], ['181', 'Women'], ['1098', 'Children']].map(([number, label]) => ({ number, label })) },
   uploads: { photoMb: 15, videoMb: 100, videoKeepDays: 0 },
   app: { latestBuild: 0, minBuild: 0, storeUrl: 'https://play.google.com/store/apps/details?id=in.hellokakinada.app' },
   site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '' },
