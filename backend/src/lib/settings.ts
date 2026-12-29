@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { db, json } from './db.ts'
-export const HOME = ['jobs', 'shops', 'rent', 'sale', 'diaries', 'events', 'services', 'news', 'categories', 'areas', 'post', 'numbers'] as const
+export const HOME = ['categories', 'jobs', 'shops', 'rent', 'sale', 'diaries', 'events', 'services', 'news', 'areas', 'post', 'numbers'] as const
 /* Every rule an administrator can change lives here, with its starting value. */
 export const settingSchemas = {
   otp: z.object({ expirySec: z.number().int().min(60).max(1800), resendSec: z.array(z.number().int().min(10)).min(1), maxAttempts: z.number().int().min(3).max(10), perNumberHour: z.number().int().min(1), perNumberDay: z.number().int().min(1), perIpHour: z.number().int().min(1) }),
@@ -27,7 +27,7 @@ export const defaults: Settings = {
   whatsapp: { quietStartHour: 21, quietEndHour: 9, maxPerContact7Days: 2, batchSize: 50, sendsPerSecond: 10, highVolumeThreshold: 1000, pauseFailurePercent: 15, pauseMinSample: 50, duplicateDays: 7, marketingPaise: 86.31, utilityPaise: 11.5 },
   security: { autoBlock: true },
   banner: { slider: true, seconds: 6 },
-  home: { headline: 'What do you need in Kakinada today?', sections: ([['jobs', 'Latest jobs'], ['shops', 'Shops and businesses'], ['rent', 'Homes for rent'], ['sale', 'Property for sale'], ['diaries', 'HK Diaries'], ['events', 'Events in Kakinada'], ['services', 'Local services'], ['news', 'Local news'], ['categories', 'All categories'], ['areas', 'Find by area'], ['post', 'Own a business in Kakinada?'], ['numbers', 'Important numbers']] as const).map(([key, title]) => ({ key, title, on: true })), numbers: [['112', 'Emergency'], ['100', 'Police'], ['108', 'Ambulance'], ['101', 'Fire'], ['1912', 'Electricity'], ['181', 'Women'], ['1098', 'Children']].map(([number, label]) => ({ number, label })) },
+  home: { headline: 'What do you need in Kakinada today?', sections: ([['categories', 'All categories'], ['jobs', 'Latest jobs'], ['shops', 'Shops and businesses'], ['rent', 'Homes for rent'], ['sale', 'Property for sale'], ['diaries', 'HK Diaries'], ['events', 'Events in Kakinada'], ['services', 'Local services'], ['news', 'Local news'], ['areas', 'Find by area'], ['post', 'Own a business in Kakinada?'], ['numbers', 'Important numbers']] as const).map(([key, title]) => ({ key, title, on: true })), numbers: [['112', 'Emergency'], ['100', 'Police'], ['108', 'Ambulance'], ['101', 'Fire'], ['1912', 'Electricity'], ['181', 'Women'], ['1098', 'Children']].map(([number, label]) => ({ number, label })) },
   uploads: { photoMb: 15, videoMb: 100, videoKeepDays: 0 },
   app: { latestBuild: 0, minBuild: 0, storeUrl: 'https://play.google.com/store/apps/details?id=in.hellokakinada.app' },
   site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '' },

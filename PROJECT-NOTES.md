@@ -106,9 +106,13 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 
 
 ## Banners and Media Gallery (28 Dec 2026)
-- **Banners:** `backend/src/modules/banners.ts`, Admin → Website Management → Banner Management, `frontend/components/home-banner.tsx` below the search box. One picture each for desktop, tablet and mobile; a missing size uses the nearest one, and the whole picture is always shown. Order, dates, on/off, optional slider (`banner` setting). Paid banners stay under Ads. Permission `banners.write`.
+- **Banners:** `backend/src/modules/banners.ts`, Admin → Website Management → Banner Management, `frontend/components/hero.tsx` behind the search box. One picture each for desktop, tablet and mobile; a missing size uses the nearest one, and the whole picture is always shown. Order, dates, on/off, optional slider (`banner` setting). Paid banners stay under Ads. Permission `banners.write`.
 - **Media Gallery:** `backend/src/modules/gallery.ts`. Lists every record in `Media` and `Resume`; "Check now" compares with the storage itself. Reading needs `media.read`, deleting `media.delete`, resumes also `leads.read`. A file in use needs a second yes; files in ads and content pages must be replaced there first. The job `media.remove` retries a failed removal.
 - **Uploader:** stored for every new upload (`uploaderId`, `uploadedAs`, `originalName`). `Media.ownerId` moves with the listing, so older files show an uploader only where records prove it; the rest say "Unknown uploader". Never guess.
+
+## Homepage (29 Dec 2026)
+- The owner wants the banner picture behind the search, large cards, motion, and every section run from the admin panel. `frontend/app/page.tsx`, `frontend/components/hero.tsx`, motion in `globals.css` (none for people who ask for less motion). Setting `home` (`backend/src/modules/home.ts`), Admin → Website Management → Homepage. Empty sections stay hidden; no demo content.
+- The app is to be left as it is: changes go to the website only, unless the owner asks.
 
 ## Phone alerts (28 Dec 2026)
 - The owner wants alerts in the phone's notification bar, not in the mailbox. The app connects the phone by itself after sign-in and at every start (`app/lib/push.ts`, channel `alerts`, high importance). Email goes only to people without the app, when the phone could not be reached, and for payments (`backend/src/lib/notify.ts`). Signing out disconnects the phone.

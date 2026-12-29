@@ -27,12 +27,12 @@ with sync_playwright() as pw:
         c=b.new_context(viewport={'width':w,'height':h}); q=c.new_page(); watch(q)
         for _ in range(45):
             q.goto(W+'/'); 
-            if q.get_by_label('Announcements').count() and q.get_by_label('Announcements').get_by_text('Find work '+run).count(): break
+            if q.locator('.hero2').get_by_text('Find work '+run).count(): break
             q.wait_for_timeout(2000)
-        box=q.get_by_label('Announcements'); im=box.locator('img').first; im.scroll_into_view_if_needed(); q.wait_for_timeout(900); r=im.evaluate('e=>[e.currentSrc,e.naturalWidth/e.naturalHeight,e.clientWidth/e.clientHeight]'); assert r[0]==F[k]['url'],(w,r,F[k]); assert abs(r[1]-r[2])<.03,(w,r); q.screenshot(path=f'{S}banner-site-{w}.png')
+        box=q.locator('.hero2'); q.wait_for_timeout(1200); r=box.locator('img').first.evaluate('e=>[e.currentSrc,e.getBoundingClientRect().width>=innerWidth]'); assert r==[F[k]['url'],True],(w,r,F[k]); expect(box.get_by_role('search')).to_be_visible(); q.screenshot(path=f'{S}banner-site-{w}.png')
         assert q.evaluate('document.documentElement.scrollWidth<=innerWidth')
         if w==1366:
-            box.get_by_role('button',name='Next banner').click(); q.wait_for_timeout(1200); expect(box.get_by_role('button',name='Banner 2')).to_have_attribute('aria-current','true'); box.get_by_role('button',name='Banner 1').click(); q.wait_for_timeout(1200); box.get_by_role('link').first.click(); q.wait_for_url('**/jobs-in-kakinada/')
+            box.get_by_role('button',name='Banner 2').click(); q.wait_for_timeout(1200); expect(box.get_by_role('button',name='Banner 2')).to_have_attribute('aria-current','true'); box.get_by_role('button',name='Banner 1').click(); q.wait_for_timeout(600); box.get_by_role('link',name='See jobs').click(); q.wait_for_url('**/jobs-in-kakinada/')
         c.close()
     # The gallery
     p.get_by_role('link',name='Media Gallery').click(); expect(p.get_by_text('All files')).to_be_visible(); p.wait_for_timeout(1200); p.screenshot(path=S+'media-grid.png',full_page=True)

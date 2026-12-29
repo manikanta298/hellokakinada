@@ -2,7 +2,8 @@
 import { Pause, Play } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import type { Banners } from './home-banner'
+export type Pic = { url: string; width: number; height: number } | null
+export type Banners = { slider: boolean; seconds: number; items: { id: string; title: string; heading: string | null; subtitle: string | null; buttonText: string | null; targetUrl: string | null; desktop: Pic; tablet: Pic; mobile: Pic }[] }
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 /* The banners from the admin panel stand behind the search. Without one, the harbour photo does. */
 export function Hero({ headline, data, hints, children }: { headline: string; data: Banners | null; hints: string[]; children: ReactNode }) {
