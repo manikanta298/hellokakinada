@@ -111,7 +111,7 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - **Uploader:** stored for every new upload (`uploaderId`, `uploadedAs`, `originalName`). `Media.ownerId` moves with the listing, so older files show an uploader only where records prove it; the rest say "Unknown uploader". Never guess.
 
 ## Homepage (29 Dec 2026)
-- The owner wants the banner picture behind the search, large cards, motion, and every section run from the admin panel. `frontend/app/page.tsx`, `frontend/components/hero.tsx`, motion in `globals.css` (none for people who ask for less motion). Setting `home` (`backend/src/modules/home.ts`), Admin → Website Management → Homepage. Empty sections stay hidden; no demo content.
+- The owner tried a new design (large icon cards, motion, sections run from the admin panel) and went back to the earlier homepage the same day. Only one thing stays from it: the banner picture stands behind the search (`frontend/components/hero.tsx`). The trial is in git history, commit ea9b59e. Do not bring it back unless he asks.
 - The app is to be left as it is: changes go to the website only, unless the owner asks.
 
 ## Phone alerts (28 Dec 2026)

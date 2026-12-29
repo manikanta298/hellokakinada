@@ -27,9 +27,9 @@ with sync_playwright() as pw:
         c=b.new_context(viewport={'width':w,'height':h}); q=c.new_page(); watch(q)
         for _ in range(45):
             q.goto(W+'/'); 
-            if q.locator('.hero2').get_by_text('Find work '+run).count(): break
+            if q.locator('main section').first.get_by_text('Find work '+run).count(): break
             q.wait_for_timeout(2000)
-        box=q.locator('.hero2'); q.wait_for_timeout(1200); r=box.locator('img').first.evaluate('e=>[e.currentSrc,e.getBoundingClientRect().width>=innerWidth]'); assert r==[F[k]['url'],True],(w,r,F[k]); expect(box.get_by_role('search')).to_be_visible(); q.screenshot(path=f'{S}banner-site-{w}.png')
+        box=q.locator('main section').first; q.wait_for_timeout(1200); r=box.locator('img').first.evaluate('e=>[e.currentSrc,e.getBoundingClientRect().width>=innerWidth]'); assert r==[F[k]['url'],True],(w,r,F[k]); expect(box.get_by_role('search')).to_be_visible(); q.screenshot(path=f'{S}banner-site-{w}.png')
         assert q.evaluate('document.documentElement.scrollWidth<=innerWidth')
         if w==1366:
             box.get_by_role('button',name='Banner 2').click(); q.wait_for_timeout(1200); expect(box.get_by_role('button',name='Banner 2')).to_have_attribute('aria-current','true'); box.get_by_role('button',name='Banner 1').click(); q.wait_for_timeout(600); box.get_by_role('link',name='See jobs').click(); q.wait_for_url('**/jobs-in-kakinada/')

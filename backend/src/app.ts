@@ -26,7 +26,6 @@ import './modules/claims.ts'
 import './modules/safety.ts'
 import './modules/gallery.ts'
 import './modules/banners.ts'
-import './modules/home.ts'
 import { burst } from './jobs.ts'
 import { safeEqual } from './lib/crypto.ts'
 export const app = express()
