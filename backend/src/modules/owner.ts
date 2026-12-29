@@ -1,3 +1,4 @@
+import { between, line, say } from './chats.ts'
 import { z } from 'zod'
 import type { Prisma } from '../generated/client.ts'
 import { db, json } from '../lib/db.ts'
@@ -28,7 +29,7 @@ async function figures(where: Prisma.ListingWhereInput, days: number) {
   return { days, views: views.reduce((a, x) => a + (x._sum.views ?? 0), 0), visitors, leads: leads.reduce((a, x) => a + x._count, 0), leadsByType: Object.fromEntries(leads.map((x) => [x.type, x._count])), waitingLeads: newLeads, viewsSince: first?.day ?? null, daily: list.map((d) => ({ day: d.toISOString().slice(0, 10), views: v.get(+d) ?? 0, leads: l.get(+d) ?? 0 })) }
 }
 route('get', '/me/dashboard', { tag: 'dashboard', summary: 'My areas of work: business, jobs and property', access: 'user', async handler({ user }) {
-  const [keys, counts, ads, unread, credits, soon] = await Promise.all([roleKeys(user.id), db.listing.groupBy({ by: ['module', 'status'], where: { ownerId: user.id }, _count: true }), db.advertisement.groupBy({ by: ['status'], where: { userId: user.id, paidAt: { not: null } }, _count: true, _sum: { impressions: true, clicks: true } }), db.message.count({ where: { recipientId: user.id, readAt: null } }), db.planCredit.aggregate({ where: { userId: user.id }, _sum: { remaining: true } }),
+  const [keys, counts, ads, unread, credits, soon] = await Promise.all([roleKeys(user.id), db.listing.groupBy({ by: ['module', 'status'], where: { ownerId: user.id, deletedAt: null }, _count: true }), db.advertisement.groupBy({ by: ['status'], where: { userId: user.id, paidAt: { not: null } }, _count: true, _sum: { impressions: true, clicks: true } }), db.message.count({ where: { recipientId: user.id, readAt: null } }), db.planCredit.aggregate({ where: { userId: user.id }, _sum: { remaining: true } }),
     db.listing.findMany({ where: { ownerId: user.id, status: 'PUBLISHED', expiresAt: { lte: addDays(new Date(), 14) } }, orderBy: { expiresAt: 'asc' }, take: 5, select: { id: true, title: true, slug: true, expiresAt: true, module: true } })])
   const waiting = await db.lead.groupBy({ by: ['listingId'], where: { ownerId: user.id, status: 'NEW', type: { in: ['ENQUIRY', 'POPUP', 'JOB_APPLICATION'] } }, _count: true }), mods = new Map((await db.listing.findMany({ where: { id: { in: waiting.map((w) => w.listingId) } }, select: { id: true, module: true } })).map((x) => [x.id, x.module]))
   const areas = (Object.keys(AREAS) as Area[]).map((a) => { const c = counts.filter((x) => (AREAS[a] as readonly string[]).includes(x.module)); return { area: a, isMyRole: ROLE[a].some((k) => keys.includes(k)), total: c.reduce((n, x) => n + x._count, 0), byStatus: c.reduce<Record<string, number>>((o, x) => ({ ...o, [x.status]: (o[x.status] ?? 0) + x._count }), {}), waitingLeads: waiting.filter((w) => (AREAS[a] as readonly string[]).includes(mods.get(w.listingId) ?? '')).reduce((n, w) => n + w._count, 0) } }).map((a) => ({ ...a, show: a.isMyRole || a.total > 0 }))
@@ -42,29 +43,19 @@ route('get', '/me/reviews', { tag: 'dashboard', summary: 'Published reviews of m
 route('put', '/me/reviews/:id/reply', { tag: 'dashboard', summary: 'Answer a review in public', access: 'user', body: z.object({ reply: z.string().trim().max(2000) }), async handler({ params, body, user }) { if (!(await db.review.updateMany({ where: { id: params.id, status: 'APPROVED', listing: { ownerId: user.id } }, data: { reply: body.reply || null, repliedAt: body.reply ? new Date() : null } })).count) throw notFound('Review') } })
 
 // ───────────── Private messages ─────────────
-/* A conversation always starts from a published listing, so members cannot be messaged out of the blue. */
-const between = (a: string, b: string): Prisma.MessageWhereInput => ({ OR: [{ senderId: a, recipientId: b }, { senderId: b, recipientId: a }] })
+/* The first form of these calls, one conversation per member. The app uses them; the website uses /me/chats. */
+const plain = (m: Parameters<typeof line>[0]) => line(m) + (m.file ? '\n(Open it under Messages on the website.)' : '')
 route('get', '/me/messages', { tag: 'messages', summary: 'My conversations, newest first', access: 'user', async handler({ user }) {
-  const out = await blockedBy(user.id), rows = await db.message.findMany({ where: { OR: [{ senderId: user.id, recipientId: { notIn: out } }, { recipientId: user.id, senderId: { notIn: out } }] }, orderBy: { createdAt: 'desc' }, take: 2000, include: { listing: { select: { title: true, slug: true } } } }), t = new Map<string, any>()
-  for (const m of rows) { const who = m.senderId === user.id ? m.recipientId : m.senderId, x = t.get(who) ?? { userId: who, last: { body: m.body.slice(0, 140), at: m.createdAt, mine: m.senderId === user.id }, listing: null, unread: 0 }; x.listing ??= m.listing; if (m.recipientId === user.id && !m.readAt) x.unread++; t.set(who, x) }
+  const out = await blockedBy(user.id), rows = await db.message.findMany({ where: { OR: [{ senderId: user.id, recipientId: { notIn: out } }, { recipientId: user.id, senderId: { notIn: out } }] }, orderBy: { createdAt: 'desc' }, take: 2000, include: { file: { select: { kind: true, name: true } }, listing: { select: { title: true, slug: true } } } }), t = new Map<string, any>()
+  for (const m of rows) { const who = m.senderId === user.id ? m.recipientId : m.senderId, x = t.get(who) ?? { userId: who, last: { body: line(m).slice(0, 140), at: m.createdAt, mine: m.senderId === user.id }, listing: null, unread: 0 }; x.listing ??= m.listing; if (m.recipientId === user.id && !m.readAt) x.unread++; t.set(who, x) }
   const names = new Map((await db.user.findMany({ where: { id: { in: [...t.keys()] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name])); return [...t.values()].map((x) => ({ ...x, name: names.get(x.userId) ?? 'Member' }))
 } })
 route('get', '/me/messages/:userId', { tag: 'messages', summary: 'One conversation; opening it marks it as read', access: 'user', query: Page, async handler({ params, query, user }) {
-  const where = between(user.id, params.userId), [i, t, who] = await Promise.all([db.message.findMany({ where, orderBy: { createdAt: 'desc' }, ...skip(query), include: { listing: { select: { id: true, title: true, slug: true } } } }), db.message.count({ where }), db.user.findUnique({ where: { id: params.userId }, select: { name: true } })]); if (!t) throw notFound('Conversation')
+  const where = between(user.id, params.userId), [i, t, who] = await Promise.all([db.message.findMany({ where, orderBy: { createdAt: 'desc' }, ...skip(query), include: { file: { select: { kind: true, name: true } }, listing: { select: { id: true, title: true, slug: true } } } }), db.message.count({ where }), db.user.findUnique({ where: { id: params.userId }, select: { name: true } })]); if (!t) throw notFound('Conversation')
   await db.message.updateMany({ where: { senderId: params.userId, recipientId: user.id, readAt: null }, data: { readAt: new Date() } })
-  return { ...paged(i.map((m) => ({ id: m.id, body: m.body, mine: m.senderId === user.id, readAt: m.readAt, createdAt: m.createdAt, listing: m.listing })), t, query), name: who?.name ?? 'Member', blocked: (await blockedBy(user.id)).includes(params.userId) }
+  return { ...paged(i.map((m) => ({ id: m.id, body: plain(m), mine: m.senderId === user.id, readAt: m.readAt, createdAt: m.createdAt, listing: m.listing })), t, query), name: who?.name ?? 'Member', blocked: (await blockedBy(user.id)).includes(params.userId) }
 } })
-route('post', '/me/messages', { tag: 'messages', summary: 'Write to a listing owner, or answer someone who wrote', access: 'user', status: 201, body: z.object({ listingId: z.string().optional(), userId: z.string().optional(), body: z.string().trim().min(1, 'Write a message.').max(4000) }), async handler({ body, user }) {
-  await hit(`msg:${user.id}`, 60, 3600, 'You are sending messages very quickly. Please wait a little.'); let to = body.userId, listingId: string | null = null
-  if (body.listingId && !to) { const l = await db.listing.findFirst({ where: { id: body.listingId, ...publicWhere() }, select: { id: true, ownerId: true } }); if (!l) throw notFound('Listing'); to = l.ownerId; listingId = l.id } else if (!to || !(await db.message.findFirst({ where: between(user.id, to) }))) throw notFound('Conversation')
-  if (to === user.id) throw bad('SELF', 'This is your own listing.'); if (!(await db.user.findFirst({ where: { id: to, status: 'ACTIVE' } }))) throw bad('GONE', 'This member can no longer be messaged.')
-  /* The same answer whoever did the blocking, except to the one who did it. */
-  if ((await blockedBy(user.id)).includes(to)) throw bad('BLOCKED', 'You have blocked this member. Unblock them to write.'); if (await blockedBetween(user.id, to)) throw bad('GONE', 'This member can no longer be messaged.')
-  const m = await db.message.create({ data: { senderId: user.id, recipientId: to, listingId, body: body.body } })
-  /* One notice per ten minutes of a conversation, not one per line. */
-  await notify({ userId: to, type: 'MESSAGE', title: `Message from ${user.name}`, body: body.body.slice(0, 140), link: `/dashboard/messages/?with=${user.id}`, dedupeKey: `msg:${user.id}:${to}:${Math.floor(Date.now() / 600_000)}` })
-  return { id: m.id, userId: to }
-} })
+route('post', '/me/messages', { tag: 'messages', summary: 'Write to a listing owner, or answer someone who wrote', access: 'user', status: 201, body: z.object({ listingId: z.string().optional(), userId: z.string().optional(), body: z.string().trim().min(1, 'Write a message.').max(4000) }), async handler({ body, user }) { const m = await say(user, { to: body.userId, listing: body.listingId, body: body.body }); return { id: m.id, userId: m.userId, listingId: m.listingId } } })
 
 // ───────────── Saved searches and job alerts ─────────────
 const Params = SearchQuery.omit({ page: true, limit: true, sort: true })

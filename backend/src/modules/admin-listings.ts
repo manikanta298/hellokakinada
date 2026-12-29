@@ -28,7 +28,7 @@ route('post', '/admin/listings', { tag: 'admin listings', summary: 'Add a listin
   }); return { id: l.id, slug: l.slug, status: l.status }
 } })
 route('put', '/admin/listings/:id', { tag: 'admin listings', summary: 'Edit any listing, and optionally move a draft on, change its owner or give it a plan', access: 'listings.moderate', body: Any, async handler({ req, params, body, user }) {
-  const l = await db.listing.findUnique({ where: { id: params.id }, include: { job: true, event: true } }); if (!l) throw notFound('Listing')
+  const l = await db.listing.findUnique({ where: { id: params.id }, include: { job: true, event: true } }); if (!l || l.deletedAt) throw notFound('Listing')
   const to = body.status && body.status !== l.status ? body.status : null; if (to && !['DRAFT', 'PENDING'].includes(l.status)) throw conflict('BAD_TRANSITION', 'Use Approve, Suspend or Archive for this listing.')
   const draft = (to ?? l.status) === 'DRAFT', input = read(body, draft), plan = await extras(body, req.auth!.permissions as Set<string>), ownerId = body.ownerId || l.ownerId, before = await limits(l.id), pb = plan ? { ...noBenefits, ...json<any>(plan.benefits, {}) } as Benefits : null
   await saveEdit(l.id, input, l.ownerId, { draft, uploaderId: user.id, benefits: pb ? { ...pb, maxPhotos: Math.max(pb.maxPhotos, before.maxPhotos), maxVideos: Math.max(pb.maxVideos, before.maxVideos) } : before, also: ownerId !== l.ownerId ? { ownerId } : undefined })

@@ -114,6 +114,13 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - The owner tried a new design (large icon cards, motion, sections run from the admin panel) and went back to the earlier homepage the same day. Only one thing stays from it: the banner picture stands behind the search (`frontend/components/hero.tsx`). The trial is in git history, commit ea9b59e. Do not bring it back unless he asks.
 - The app is to be left as it is: changes go to the website only, unless the owner asks.
 
+## IDs, Recycle Bin, messages, resumes, diaries (29 Dec 2026)
+- **IDs:** each item has a number of its own (`no`), shown with a prefix from `backend/src/lib/code.ts`: JOB, LST, APP, ENQ, DRY, PG, BNR, USR, AD, REV. Never reused. Admin has “Find by ID” on every page.
+- **Recycle Bin:** `backend/src/modules/bin.ts`. Listings, diary posts, pages and banners. A listing in the bin is ARCHIVED with `deletedAt` set and remembers its old status in `binFrom`. Owners restore what they deleted themselves; staff see everything. Erasing needs `bin.delete` and is refused for listings with payment records. Nothing is erased by itself. Media Gallery deletion stays final, with its own warning.
+- **Messages:** `backend/src/modules/chats.ts` and `frontend/components/chat.tsx`. One conversation per member and listing. Text, photos (5 MB, rewritten without hidden data) and resumes (PDF, DOC, DOCX, 1 MB). No GIF, voice, video or stickers: the owner does not want them. Files are in the database and only the two members can open them. A signed-in applicant's job application starts a conversation. The page asks for news every 5 seconds.
+- `/me/messages` is the older form for the app and must keep working: the app is not to be changed.
+- **Diaries:** the website shows one feed without categories or Trending. The API still sends categories, because the app uses them.
+
 ## Phone alerts (28 Dec 2026)
 - The owner wants alerts in the phone's notification bar, not in the mailbox. The app connects the phone by itself after sign-in and at every start (`app/lib/push.ts`, channel `alerts`, high importance). Email goes only to people without the app, when the phone could not be reached, and for payments (`backend/src/lib/notify.ts`). Signing out disconnects the phone.
 - A phone belongs to the account signed in on it. Staff messages go to the staff account.

@@ -50,6 +50,6 @@ with sync_playwright() as pw:
     # Tidy up
     p.goto(A+'/banners'); 
     for n in ('First ','Second '):
-        r=p.locator('ol > li').filter(has_text=n+run); r.get_by_role('button',name='Delete').click(); p.get_by_role('dialog').get_by_role('button',name='Delete').click(); expect(r).to_have_count(0)
+        r=p.locator('ol > li').filter(has_text=n+run); r.get_by_role('button',name='Move to Recycle Bin').click(); p.get_by_role('dialog').get_by_role('button',name='Move to Recycle Bin').click(); expect(r).to_have_count(0)
     b.close()
 print('browser errors:',errs); sys.exit(bool(errs))

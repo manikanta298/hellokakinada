@@ -19,10 +19,14 @@ export const isVideo = (m: { mime: string }) => m.mime.startsWith('video/')
 export type By = { uploaderId?: string | null; as: 'USER' | 'ADMIN' | 'IMPORT'; name?: string }
 const stamp = (by?: By) => ({ uploaderId: by?.uploaderId ?? null, uploadedAs: by?.as ?? null, originalName: by?.name?.normalize('NFC').replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e]/g, '').slice(0, 255) || null })
 /* Every photo is decoded and written again: this proves it is an image and drops hidden data such as GPS position. */
-export async function storeImage(buf: Buffer, ownerId: string | null, by?: By, side = 1600) {
+export async function openImage(buf: Buffer) {
   /* Only real photo bytes reach the image library, whatever the file is called. */
   const no = () => bad('NOT_IMAGE', 'Upload a JPG, PNG or HEIC photo.'), known = buf.subarray(0, 3).toString('hex') === 'ffd8ff' || buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' || (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP'), heic = isHeic(buf); if (!known && !heic) throw no()
   let img: ReturnType<typeof sharp>; try { if (heic) { const r = await readHeic(buf, PIXELS); img = sharp(r.data, { raw: { width: r.width, height: r.height, channels: 4 }, limitInputPixels: PIXELS }).removeAlpha() } else { img = sharp(buf, { limitInputPixels: PIXELS, failOn: 'error' }); if (!['jpeg', 'png', 'webp'].includes((await img.metadata()).format ?? '')) throw 0 } } catch { throw heic ? bad('NOT_IMAGE', 'This iPhone photo could not be opened. Please try another, or save it as JPG.') : no() }
+  return img
+}
+export async function storeImage(buf: Buffer, ownerId: string | null, by?: By, side = 1600) {
+  const img = await openImage(buf)
   let full, thumb; try { full = await img.clone().rotate().resize(side, side, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true }); thumb = await img.clone().rotate().resize(480, 360, { fit: 'cover' }).webp({ quality: 75 }).toBuffer() } catch { throw bad('NOT_IMAGE', 'This photo is damaged. Please try another.') }
   const base = `${new Date().toISOString().slice(0, 7)}/${randomUUID()}`, key = `${base}.webp`, thumbKey = `${base}-t.webp`
   await storage.put(key, full.data, 'image/webp'); await storage.put(thumbKey, thumb, 'image/webp')

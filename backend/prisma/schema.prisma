@@ -15,6 +15,8 @@ enum UserStatus {
 }
 
 model User {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
   id               String    @id @default(cuid())
   name             String
   mobile           String?   @unique @db.VarChar(20)
@@ -253,6 +255,13 @@ enum ListingStatus {
 }
 
 model Listing {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
+  /// Set while it lies in the recycle bin
+  deletedAt   DateTime?
+  deletedById String?
+  /// The status it had before it went to the bin
+  binFrom     ListingStatus?
   id            String        @id @default(cuid())
   slug          String        @unique
   title         String
@@ -312,6 +321,7 @@ model Listing {
   @@index([categoryId, status])
   @@index([ownerId])
   @@index([expiresAt])
+  @@index([deletedAt])
 }
 
 model JobDetails {
@@ -395,6 +405,11 @@ model Media {
 
 /// The site's own pictures at the top of the homepage. Paid ads are a separate thing: see Advertisement.
 model HomeBanner {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
+  /// Set while it lies in the recycle bin
+  deletedAt   DateTime?
+  deletedById String?
   id         String    @id @default(cuid())
   title      String    @db.VarChar(100)
   heading    String?   @db.VarChar(100)
@@ -445,6 +460,8 @@ enum ModerationStatus {
 }
 
 model Review {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
   id        String           @id @default(cuid())
   listingId String
   userId    String
@@ -574,12 +591,33 @@ model Message {
   body        String    @db.Text
   readAt      DateTime?
   createdAt   DateTime  @default(now())
+  /// The job application this message shows
+  leadId      String?
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  file        MessageFile?
   sender      User      @relation("sent", fields: [senderId], references: [id], onDelete: Cascade)
   recipient   User      @relation("received", fields: [recipientId], references: [id], onDelete: Cascade)
   listing     Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
 
   @@index([recipientId, readAt])
   @@index([senderId, recipientId, createdAt])
+  @@index([listingId])
+  @@index([leadId])
+}
+
+/// A photo or document sent in a conversation. Kept in the database, so it never has a public address.
+model MessageFile {
+  messageId String  @id
+  /// IMAGE or DOC
+  kind      String  @db.VarChar(5)
+  name      String
+  mime      String  @db.VarChar(100)
+  bytes     Int
+  width     Int?
+  height    Int?
+  data      Bytes   @db.MediumBlob
+  thumb     Bytes?  @db.MediumBlob
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
 
 model SavedSearch {
@@ -596,6 +634,8 @@ model SavedSearch {
 }
 
 model Lead {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
   id           String     @id @default(cuid())
   listingId    String
   ownerId      String
@@ -619,6 +659,7 @@ model Lead {
   listing      Listing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
   activities   LeadActivity[]
   resume       Resume?
+  messages     Message[]
 
   @@index([ownerId, createdAt])
   @@index([listingId, visitorKey, type])
@@ -638,6 +679,11 @@ model Resume {
 
 // ───────────── HK Diaries ─────────────
 model DiaryPost {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
+  /// Set while it lies in the recycle bin
+  deletedAt   DateTime?
+  deletedById String?
   id          String    @id @default(cuid())
   slug        String    @unique
   title       String
@@ -835,6 +881,8 @@ enum AdStatus {
 }
 
 model Advertisement {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
   id          String    @id @default(cuid())
   userId      String
   packageId   String
@@ -1133,6 +1181,11 @@ model AuditLog {
 }
 
 model ContentPage {
+  /// Counts up by itself and is never used twice. People see it with a prefix, for example LST-1024.
+  no          Int       @unique @default(autoincrement())
+  /// Set while it lies in the recycle bin
+  deletedAt   DateTime?
+  deletedById String?
   id        String   @id @default(cuid())
   slug      String   @unique
   kind      String   @db.VarChar(10)
