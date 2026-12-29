@@ -15,8 +15,6 @@ export async function checkReceipt({ ticket, token, deliveryId }: { ticket: stri
   const why = `${r.details?.error ?? 'Error'}: ${r.message ?? ''}`; console.error(`[push] not delivered: ${why}`)
   if (r.details?.error === 'DeviceNotRegistered') await gone(token)
   if (deliveryId) await db.notificationDelivery.updateMany({ where: { id: deliveryId }, data: { status: 'FAILED', error: why.slice(0, 1000) } })
-  /* The phone did not get it, so the message goes out by email instead. */
-  const d = deliveryId && (await db.notificationDelivery.findUnique({ where: { id: deliveryId } })); if (d) await enqueue('notification.deliver', { id: d.notificationId, mailOnly: true }, { uniqueKey: `mail:${d.notificationId}` })
 }
 /* Turning alerts on sends one at once, so the person sees that they work. */
 export const pushHello = async ({ token }: { token: string }) => { await sendPush(token, { title: 'Phone alerts are on', body: 'Hello Kakinada will tell you here about messages, enquiries and approvals.', link: '/dashboard/notifications/' }) }

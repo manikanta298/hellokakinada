@@ -2,6 +2,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { call, close, db, reset, user } from './helpers.ts'
 import { burst, handlers, lockConnection, workInside } from '../src/jobs.ts'
+import { announceJobs } from '../src/modules/announce.ts'
 import { notify } from '../src/lib/notify.ts'
 import { runNext } from '../src/lib/queue.ts'
 const real = globalThis.fetch, sent: any[] = []; let ticket: any = { status: 'ok', id: 'T1' }, receipt: any = { status: 'ok' }
@@ -28,18 +29,28 @@ test('a database that closes a quiet connection does not stop the server, and a 
   const kept = await lockConnection(); await kept.query('SET SESSION wait_timeout = 7'); await new Promise((r) => setTimeout(r, 9000)); assert.equal(Number((await kept.query('SELECT 1 x'))[0].x), 1)
   const [{ id }] = await kept.query('SELECT CONNECTION_ID() id'); await db.$executeRawUnsafe(`KILL ${Number(id)}`); await new Promise((r) => setTimeout(r, 500)); assert.equal((await burst(2000)).ran, true)
 })
-test('the phone replaces email, and email steps in when the phone cannot be reached', async () => {
+test('notices go to the bell and the phone; email is only for payment receipts', async () => {
   /* No mail server in tests: a row for the email channel shows that an email was due. */
-  const due = async () => (await db.notificationDelivery.findMany({ where: { channel: 'email', target: 'phone@example.com' }, include: { notification: true }, orderBy: { notification: { createdAt: 'asc' } } })).map((d) => d.notification.title)
-  {
-    const u = await user('Mail Owner'); await db.user.update({ where: { id: u.id }, data: { email: 'phone@example.com', emailVerifiedAt: new Date() } }); await db.pushToken.deleteMany(); await db.backgroundJob.deleteMany(); ticket = { status: 'ok', id: 'T5' }; receipt = { status: 'ok' }
-    const tell = async (title: string, type: any = 'LEAD') => { await notify({ userId: u.id, type, title, body: 'x' }); await work(); await later(); await work() }
-    await tell('No app'); assert.deepEqual(await due(), ['No app'])
-    const n = sent.length; await call('POST', '/me/push-tokens', { token: T, platform: 'android', quiet: true }, u); await work(); assert.equal(sent.length, n + 1); await call('POST', '/me/push-tokens', { token: T, platform: 'android', quiet: true }, u); await work(); assert.equal(sent.length, n + 1)
-    await tell('Has app'); assert.deepEqual(await due(), ['No app']); assert.equal(sent.at(-1).title, 'Has app')
-    await tell('Receipt', 'PAYMENT'); assert.deepEqual(await due(), ['No app', 'Receipt'])
-    receipt = { status: 'error', message: 'Bad key', details: { error: 'InvalidCredentials' } }; const m = sent.length; await tell('Lost'); assert.deepEqual(await due(), ['No app', 'Receipt', 'Lost']); assert.equal(sent.length, m + 1)
-    ticket = { status: 'error', details: { error: 'DeviceNotRegistered' } } as any; await tell('Removed'); assert.equal((await due()).at(-1), 'Removed'); assert.equal(await db.pushToken.count(), 0)
-    ticket = { status: 'ok', id: 'T6' }; await call('POST', '/me/push-tokens', { token: T, platform: 'android' }, u); assert.equal((await call('POST', '/me/push-tokens/remove', { token: T }, u)).status, 204); assert.equal(await db.pushToken.count(), 0)
-  }
+  const due = async () => (await db.notificationDelivery.findMany({ where: { channel: 'email' }, include: { notification: true }, orderBy: { notification: { createdAt: 'asc' } } })).map((d) => d.notification.title)
+  const u = await user('Mail Owner'); await db.user.update({ where: { id: u.id }, data: { email: 'phone@example.com', emailVerifiedAt: new Date() } }); await db.pushToken.deleteMany(); await db.backgroundJob.deleteMany(); ticket = { status: 'ok', id: 'T5' }; receipt = { status: 'ok' }
+  const tell = async (title: string, type: any = 'LEAD') => { await notify({ userId: u.id, type, title, body: 'x' }); await work(); await later(); await work() }
+  await tell('No app'); await tell('Staff', 'SYSTEM'); assert.deepEqual(await due(), []); assert.equal((await call('GET', '/me/notifications', undefined, u)).body.length, 2)
+  const n = sent.length; await call('POST', '/me/push-tokens', { token: T, platform: 'android', quiet: true }, u); await work(); assert.equal(sent.length, n + 1); await call('POST', '/me/push-tokens', { token: T, platform: 'android', quiet: true }, u); await work(); assert.equal(sent.length, n + 1)
+  await tell('Has app'); assert.equal(sent.at(-1).title, 'Has app'); await tell('Receipt', 'PAYMENT'); assert.deepEqual(await due(), ['Receipt'])
+  receipt = { status: 'error', message: 'Bad key', details: { error: 'InvalidCredentials' } }; const m = sent.length; await tell('Lost'); assert.deepEqual(await due(), ['Receipt']); assert.equal(sent.length, m + 1)
+  ticket = { status: 'error', details: { error: 'DeviceNotRegistered' } } as any; await tell('Removed'); assert.deepEqual(await due(), ['Receipt']); assert.equal(await db.pushToken.count(), 0)
+  ticket = { status: 'ok', id: 'T6' }; receipt = { status: 'ok' }; await call('POST', '/me/push-tokens', { token: T, platform: 'android' }, u); assert.equal((await call('POST', '/me/push-tokens/remove', { token: T }, u)).status, 204); assert.equal(await db.pushToken.count(), 0)
+  assert.equal((await call('POST', '/me/push-tokens/problem', { why: 'No permission', build: '10' }, u)).status, 204); assert.equal((await call('POST', '/me/push-tokens/problem', { why: 'x' })).status, 401)
+})
+test('everyone hears about a new job once, except its owner and people who switched it off', async () => {
+  const boss = await user('Job Owner'), a = await user('Student One'), b = await user('Student Two'), cat = await db.category.findFirstOrThrow({ where: { slug: 'jobs' } }), t0 = new Date(), at = (s: number) => new Date(t0.getTime() + s * 1000)
+  const job = (title: string, s: number) => db.listing.create({ data: { title, slug: title.toLowerCase().replace(/ /g, '-'), description: title, module: 'JOB', categoryId: cat.id, ownerId: boss.id, status: 'PUBLISHED', publishedAt: at(s), job: { create: { company: 'Lakshmi Traders' } } } })
+  const got = async (id: string) => (await db.notification.findMany({ where: { userId: id, type: 'NEW_JOB' }, orderBy: { createdAt: 'asc' } })).map((x) => x.title)
+  await job('Old one', -50); await announceJobs(t0); assert.deepEqual(await got(a.id), [])
+  await call('PUT', '/me/notification-preferences', { type: 'NEW_JOB', push: false, email: true }, b); await db.pushToken.create({ data: { token: T, userId: a.id, platform: 'android' } }); ticket = { status: 'ok', id: 'T9' }; receipt = { status: 'ok' }
+  await job('Shop helper', 5); await announceJobs(at(10)); await announceJobs(at(20)); await work(); assert.deepEqual(await got(a.id), ['New job: Shop helper']); assert.deepEqual(await got(b.id), []); assert.deepEqual(await got(boss.id), []); const p = sent.at(-1); assert.equal(p.title, 'New job: Shop helper'); assert.equal(p.data.link, '/listing/shop-helper/')
+  await job('Driver', 25); await job('Cook', 26); await announceJobs(at(30)); assert.equal((await got(a.id)).at(-1), '2 new jobs in Kakinada')
+  await job('Tailor', 31); await Promise.all([announceJobs(at(32)), announceJobs(at(33)), announceJobs(at(33))]); await announceJobs(at(34)); assert.equal((await got(a.id)).length, 3)
+  /* Renewed: not news again. */
+  await db.listing.updateMany({ where: { title: 'Shop helper' }, data: { publishedAt: at(35) } }); await announceJobs(at(40)); assert.equal((await got(a.id)).length, 3); assert.equal(await db.notificationDelivery.count({ where: { channel: 'email', notification: { type: 'NEW_JOB' } } }), 0)
 })
