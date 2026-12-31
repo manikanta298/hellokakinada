@@ -18,3 +18,12 @@ export async function checkReceipt({ ticket, token, deliveryId }: { ticket: stri
 }
 /* Turning alerts on sends one at once, so the person sees that they work. */
 export const pushHello = async ({ token }: { token: string }) => { await sendPush(token, { title: 'Phone alerts are on', body: 'Hello Kakinada will tell you here about messages, enquiries and approvals.', link: '/dashboard/notifications/' }) }
+/* At every start, in the server log and without names: is anyone connected, and how did the last alerts end? */
+export async function pushReport() {
+  const phones = await db.pushToken.groupBy({ by: ['platform'], _count: true, _max: { updatedAt: true } }), last = await db.notificationDelivery.findMany({ where: { channel: 'push' }, orderBy: { updatedAt: 'desc' }, take: 8, select: { status: true, error: true, updatedAt: true, notification: { select: { type: true } } } }), stuck = await db.backgroundJob.findMany({ where: { type: { startsWith: 'push.' }, lastError: { not: null } }, orderBy: { runAt: 'desc' }, take: 3, select: { type: true, status: true, lastError: true } })
+  const clean = (e: string | null) => (e ?? '').replace(/Expo\w*PushToken\[[^\]]*\]/g, '(phone)').slice(0, 200)
+  console.log(`[push] phones connected: ${phones.map((p) => `${p._count} ${p.platform}, last seen ${p._max.updatedAt?.toISOString()}`).join('; ') || 'none'}`); for (const d of last) console.log(`[push] ${d.updatedAt.toISOString()} ${d.notification.type} ${d.status} ${clean(d.error)}`)
+  const staff = await db.user.count({ where: { status: 'ACTIVE', adminRoleId: { not: null } } }), reach = await db.user.count({ where: { status: 'ACTIVE', adminRoleId: { not: null }, pushTokens: { some: {} } } }); console.log(`[push] staff: ${staff}, with a phone connected: ${reach}`)
+  const codes = await db.otpEvent.groupBy({ by: ['event'], where: { createdAt: { gt: new Date(Date.now() - 3 * 86400_000) } }, _count: true }), bad = await db.otpEvent.findMany({ where: { event: { contains: 'FAIL' } }, orderBy: { createdAt: 'desc' }, take: 3, select: { createdAt: true, event: true, detail: true } }); console.log(`[codes] last 3 days: ${codes.map((c) => `${c.event} ${c._count}`).join(', ') || 'none asked for'}`); for (const b of bad) console.log(`[codes] ${b.createdAt.toISOString()} ${b.event} ${(b.detail ?? '').replace(/[\w.+-]+@[\w.-]+/g, '(email)').replace(/\d{8,}/g, '(number)').slice(0, 200)}`)
+  for (const j of stuck) console.log(`[push] ${j.type} ${j.status} ${clean(j.lastError)}`)
+}

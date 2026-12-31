@@ -20,10 +20,17 @@ export async function enablePush(): Promise<{ text: string; settings?: boolean }
   if (!real()) return { text: 'Phone alerts work only on a real phone.' }
   try { await channel(); const p = await Notifications.requestPermissionsAsync(); if (!p.granted) { tell('No permission after the button'); return { text: 'Alerts are off for this app in your phone settings.', settings: true } } await connect(false); return null } catch (e: any) { tell(`Button: ${e?.message}`); return { text: `Phone alerts could not be turned on. ${String(e?.message ?? '').slice(0, 160)}` } }
 }
-/* After sign-in and at every start. The phone's own question comes once, only to people who have signed in. Someone who said no is left alone. */
+/* The phone's own question, right after the first opening. Android 12 and older never ask: alerts are simply on there. Someone who said no is asked once more after signing in, and then left alone. */
+let asking: Promise<unknown> | null = null
+async function ask(turn: '1' | '2') {
+  await asking; const p = await Notifications.getPermissionsAsync(), had = (await AsyncStorage.getItem('push-asked')) ?? '0'; if (p.granted || !p.canAskAgain || had >= turn) return p
+  const q = AsyncStorage.setItem('push-asked', turn).then(() => Notifications.requestPermissionsAsync()); asking = q.catch(() => {}); try { return await q } finally { asking = null }
+}
+export async function askAtFirst() { if (!real()) return; try { await channel(); await ask('1') } catch { /* asked again after sign-in */ } }
+/* After sign-in and at every start. */
 export async function keepPush() {
   if (!real()) return
-  try { await channel(); let p = await Notifications.getPermissionsAsync(); if (!p.granted && p.canAskAgain && !(await AsyncStorage.getItem('push-asked'))) { await AsyncStorage.setItem('push-asked', '1'); p = await Notifications.requestPermissionsAsync() } if (p.granted) await connect(true); else tell(`No permission. The phone ${p.canAskAgain ? 'can' : 'cannot'} ask again`) } catch (e: any) { /* tried again at the next start */ tell(`At start: ${e?.message}`) }
+  try { await channel(); const p = await ask('2'); if (p.granted) await connect(true); else tell(`No permission. The phone ${p.canAskAgain ? 'can' : 'cannot'} ask again`) } catch (e: any) { /* tried again at the next start */ tell(`At start: ${e?.message}`) }
 }
 /* The next person on this phone must not see this one's messages. */
 export async function dropPush() { const token = await AsyncStorage.getItem(KEPT).catch(() => null); if (!token) return; await api('POST', '/me/push-tokens/remove', { token }).catch(() => {}); await AsyncStorage.removeItem(KEPT).catch(() => {}) }

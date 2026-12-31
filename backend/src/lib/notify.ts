@@ -3,7 +3,7 @@ import { db, json, type Tx } from './db.ts'
 import { mailer, mailFrom } from './mail.ts'
 import { sendPush } from './push.ts'
 import { enqueue } from './queue.ts'
-export const NOTIFICATION_TYPES = { LISTING: 'Listing approvals and changes', LEAD: 'New enquiries', MESSAGE: 'Messages', PAYMENT: 'Payments and receipts', SUBSCRIPTION: 'Plan expiry reminders', NEW_JOB: 'New jobs in Kakinada', JOB_ALERT: 'Searches I saved', LOCAL: 'Local updates' } as const
+export const NOTIFICATION_TYPES = { LISTING: 'Listing approvals and changes', LEAD: 'New enquiries', MESSAGE: 'Messages', PAYMENT: 'Payments and receipts', SUBSCRIPTION: 'Plan expiry reminders', NEW_JOB: 'New jobs in Kakinada', NEW_POST: 'New homes, shops, services, events and diaries', JOB_ALERT: 'Searches I saved', LOCAL: 'Local updates' } as const
 export type NotificationType = keyof typeof NOTIFICATION_TYPES | 'SYSTEM'
 /* The owner's rule of 29 December 2026: notices go to the bell and to the phone. Email costs money and is kept for payment receipts. */
 export const MAILED: string[] = ['PAYMENT']
@@ -30,7 +30,7 @@ export async function deliver({ id }: { id: string }) {
   if (pref?.push !== false) for (const t of n.user.pushTokens) await once('push', t.token, (deliveryId) => sendPush(t.token, { title: n.title, body: n.body, link: n.link, deliveryId }))
   /* The website's browser push, through the OneSignal account the site already uses. */
   if (env.ONESIGNAL_APP_ID && env.ONESIGNAL_API_KEY && pref?.push !== false) await once('webpush', 'onesignal', async () => {
-    const r = await fetch('https://api.onesignal.com/notifications', { method: 'POST', headers: { authorization: `Key ${env.ONESIGNAL_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ app_id: env.ONESIGNAL_APP_ID, target_channel: 'push', include_aliases: { external_id: [n.userId] }, headings: { en: n.title }, contents: { en: n.body }, url: env.WEB_URL + (n.link ?? '/dashboard/notifications/') }), signal: AbortSignal.timeout(10_000) }), j: any = await r.json().catch(() => ({}))
+    const r = await fetch('https://api.onesignal.com/notifications', { method: 'POST', headers: { authorization: `Key ${env.ONESIGNAL_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ app_id: env.ONESIGNAL_APP_ID, target_channel: 'push', include_aliases: { external_id: [n.userId] }, headings: { en: n.title }, contents: { en: n.body }, url: n.link?.startsWith('https://') ? n.link : env.WEB_URL + (n.link ?? '/dashboard/notifications/') }), signal: AbortSignal.timeout(10_000) }), j: any = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(`OneSignal: ${JSON.stringify(j.errors ?? r.status).slice(0, 300)}`); if (!j.id) return 'skip'
   })
   /* People copied from the old site who have not signed in here yet never agreed to mail from this one. */
@@ -39,7 +39,7 @@ export async function deliver({ id }: { id: string }) {
 }
 
 /* Tells every active staff member who can act on it. */
-export async function notifyStaff(permission: string, n: { title: string; body: string; dedupeKey: string }) {
+export async function notifyStaff(permission: string, n: { title: string; body: string; dedupeKey: string; link?: string }) {
   const staff = await db.user.findMany({ where: { status: 'ACTIVE', adminRoleId: { not: null } }, include: { adminRole: true } })
   for (const u of staff) if (json<string[]>(u.adminRole!.permissions, []).includes(permission)) await notify({ userId: u.id, type: 'SYSTEM', ...n, dedupeKey: `${n.dedupeKey}:${u.id}` })
 }

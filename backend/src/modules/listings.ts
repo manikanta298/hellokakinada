@@ -1,5 +1,6 @@
 import { codeNo, listingCode } from '../lib/code.ts'
 import multer from 'multer'
+import { env } from '../config.ts'
 import { z } from 'zod'
 import type { Prisma } from '../generated/client.ts'
 import type { ListingModule, ListingStatus } from '../generated/enums.ts'
@@ -7,7 +8,7 @@ import { audit } from '../lib/audit.ts'
 import { db, json } from '../lib/db.ts'
 import { ApiError, bad, conflict, notFound } from '../lib/errors.ts'
 import { Page, paged, route, skip } from '../lib/http.ts'
-import { notify } from '../lib/notify.ts'
+import { notify, notifyStaff } from '../lib/notify.ts'
 import { hit } from '../lib/ratelimit.ts'
 import { setting } from '../lib/settings.ts'
 import { youtubeId } from '../lib/youtube.ts'
@@ -143,6 +144,9 @@ export async function setStatus(tx: any, l: { id: string; status: ListingStatus 
   if (!n.count) throw conflict('CHANGED', 'Someone else changed this listing. Reload and try again.')
   await tx.listingStatusHistory.create({ data: { listingId: l.id, from: l.status, to, reason, actorId } })
 }
+/* Staff hear at once that something waits for them. The line opens that listing in the admin panel. */
+const WHAT: Partial<Record<ListingModule, string>> = { JOB: 'job', EVENT: 'event', PROPERTY_RENT: 'rental', PROPERTY_SALE: 'property', SERVICE: 'service' }
+const waiting = async (id: string, how: 'New' | 'Changed' | 'Renewed') => { const l = await db.listing.findUnique({ where: { id }, include: { owner: { select: { name: true } } } }); if (!l) return; const c = listingCode(l); await notifyStaff('listings.moderate', { title: `${how} ${WHAT[l.module] ?? 'listing'} to check: ${l.title}`.slice(0, 120), body: `${l.owner.name} sent ${c}. It waits for your approval.`, link: `${env.ADMIN_URL}/listings?q=${c}`, dedupeKey: `wait:${id}:${Math.floor(Date.now() / 60_000)}` }) }
 const mine = async (id: string, userId: string) => { const l = await db.listing.findFirst({ where: { id, ownerId: userId, deletedAt: null }, include: listingInclude() }); if (!l) throw notFound('Listing'); return l }
 
 export const AREAS = { business: ['BUSINESS', 'SERVICE', 'CLASSIFIED', 'EVENT'], jobs: ['JOB', 'CANDIDATE'], property: ['PROPERTY_SALE', 'PROPERTY_RENT'] } as const
@@ -155,6 +159,7 @@ route('post', '/me/listings', { summary: 'Submit a listing for approval', access
   const p = await prepare(body, user.id); checkMedia(p, await limits())
   const slug = await uniqueSlug(body.title, (s) => db.listing.findUnique({ where: { slug: s } }))
   const l = await db.$transaction(async (tx) => { const l = await tx.listing.create({ data: { ...p.cols, slug, ownerId: user.id, status: 'PENDING', job: p.job && { create: p.job }, property: p.property && { create: p.property }, event: p.event && { create: p.event }, images: { create: p.mediaIds.map((mediaId, sortOrder) => ({ mediaId, sortOrder })) } } }); await tx.listingStatusHistory.create({ data: { listingId: l.id, to: 'PENDING', actorId: user.id } }); return l })
+  await waiting(l.id, 'New')
   return { id: l.id, slug: l.slug, status: l.status }
 } })
 export async function saveEdit(id: string, body: Input, ownerId: string, o: { draft?: boolean; uploaderId?: string; benefits?: Benefits; also?: object } = {}) {
@@ -166,12 +171,12 @@ export async function saveEdit(id: string, body: Input, ownerId: string, o: { dr
 }
 route('put', '/me/listings/:id', { summary: 'Edit my listing; it goes back for approval', access: 'user', body: ListingInput, async handler({ params, body, user }) {
   const l = await mine(params.id, user.id); if (['SUSPENDED', 'ARCHIVED'].includes(l.status)) throw conflict('LOCKED', 'This listing cannot be edited in its current state.')
-  await saveEdit(l.id, body, user.id); if (l.status !== 'PENDING') await db.$transaction((tx) => setStatus(tx, l, 'PENDING', user.id, 'Edited by owner'))
+  await saveEdit(l.id, body, user.id); if (l.status !== 'PENDING') await db.$transaction((tx) => setStatus(tx, l, 'PENDING', user.id, 'Edited by owner')).then(() => waiting(l.id, 'Changed'))
   return { id: l.id, status: 'PENDING' }
 } })
 route('patch', '/me/listings/:id/quick', { summary: 'Change price or availability without a new review', access: 'user', body: z.object({ pricePaise: z.number().int().min(0).max(1e13).optional(), available: z.boolean().optional() }), async handler({ params, body, user }) { const l = await mine(params.id, user.id); if (body.pricePaise != null) await db.listing.update({ where: { id: l.id }, data: { pricePaise: body.pricePaise } }); if (body.available != null && l.property) await db.propertyDetails.update({ where: { listingId: l.id }, data: { available: body.available } }) } })
 route('post', '/me/listings/:id/archive', { summary: 'Take my listing down', access: 'user', async handler({ params, user }) { const l = await mine(params.id, user.id); if (l.status === 'SUSPENDED') throw conflict('LOCKED', 'This listing is suspended.'); if (l.status !== 'ARCHIVED') await db.$transaction((tx) => setStatus(tx, l, 'ARCHIVED', user.id, 'Archived by owner')) } })
-route('post', '/me/listings/:id/renew', { summary: 'Send an expired or archived listing for approval again', access: 'user', async handler({ params, user }) { const l = await mine(params.id, user.id); if (!['EXPIRED', 'ARCHIVED'].includes(l.status)) throw conflict('NOT_EXPIRED', 'Only expired or archived listings can be renewed.'); await db.$transaction((tx) => setStatus(tx, l, 'PENDING', user.id, 'Renewed by owner')) } })
+route('post', '/me/listings/:id/renew', { summary: 'Send an expired or archived listing for approval again', access: 'user', async handler({ params, user }) { const l = await mine(params.id, user.id); if (!['EXPIRED', 'ARCHIVED'].includes(l.status)) throw conflict('NOT_EXPIRED', 'Only expired or archived listings can be renewed.'); await db.$transaction((tx) => setStatus(tx, l, 'PENDING', user.id, 'Renewed by owner')); await waiting(l.id, 'Renewed') } })
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } })
 export const single = (req: any, res: any, next: any) => upload.single('file')(req, res, (e: any) => next(e ? bad('UPLOAD', e.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB.' : 'The upload failed.') : undefined))
@@ -181,7 +186,7 @@ route('put', '/me/favourites/:id', { summary: 'Save a listing', access: 'user', 
 route('delete', '/me/favourites/:id', { summary: 'Remove a saved listing', access: 'user', async handler({ params, user }) { await db.favourite.deleteMany({ where: { userId: user.id, listingId: params.id } }) } })
 route('post', '/listings/:id/reviews', { summary: 'Write a review; it is checked before it shows', access: 'user', status: 201, body: z.object({ rating: z.number().int().min(1).max(5), body: opt(2000) }), async handler({ params, body, user }) {
   const l = await db.listing.findFirst({ where: { id: params.id, ...publicWhere() } }); if (!l) throw notFound('Listing'); if (l.ownerId === user.id) throw bad('OWN_LISTING', 'You cannot review your own listing.')
-  await db.review.upsert({ where: { listingId_userId: { listingId: l.id, userId: user.id } }, create: { ...body, listingId: l.id, userId: user.id }, update: { ...body, status: 'PENDING' } }); await refreshRating(l.id); return { status: 'PENDING' }
+  await db.review.upsert({ where: { listingId_userId: { listingId: l.id, userId: user.id } }, create: { ...body, listingId: l.id, userId: user.id }, update: { ...body, status: 'PENDING' } }); await refreshRating(l.id); await notifyStaff('listings.moderate', { title: 'New review to check', body: `${user.name} gave “${l.title}” ${body.rating} of 5.`, link: `${env.ADMIN_URL}/reviews`, dedupeKey: `review:${l.id}:${user.id}:${Math.floor(Date.now() / 60_000)}` }); return { status: 'PENDING' }
 } })
 export async function refreshRating(listingId: string) { const a = await db.review.aggregate({ where: { listingId, status: 'APPROVED' }, _avg: { rating: true }, _count: true }); await db.listing.update({ where: { id: listingId }, data: { ratingAvg: a._avg.rating ?? 0, ratingCount: a._count } }) }
 route('post', '/listings/:id/report', { summary: 'Report a listing to staff', access: 'public', status: 201, body: z.object({ reason: z.enum(['Fraud or scam', 'Wrong information', 'Already sold, rented or filled', 'Offensive', 'Duplicate', 'Other']), details: opt(1000) }), async handler({ req, params, body }) { await hit(`report:${req.ip}`, 10, 3600); if (!(await db.listing.findUnique({ where: { id: params.id } }))) throw notFound('Listing'); await db.listingReport.create({ data: { ...body, listingId: params.id, userId: req.auth?.user.id } }); return { ok: true } } })

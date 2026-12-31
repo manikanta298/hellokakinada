@@ -1,9 +1,10 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { call, close, db, reset, user } from './helpers.ts'
+import { call, close, db, reset, staff, user } from './helpers.ts'
 import { burst, handlers, lockConnection, workInside } from '../src/jobs.ts'
-import { announceJobs } from '../src/modules/announce.ts'
+import { announce } from '../src/modules/announce.ts'
 import { notify } from '../src/lib/notify.ts'
+import { pushReport } from '../src/lib/push.ts'
 import { runNext } from '../src/lib/queue.ts'
 const real = globalThis.fetch, sent: any[] = []; let ticket: any = { status: 'ok', id: 'T1' }, receipt: any = { status: 'ok' }
 before(async () => { await reset(); globalThis.fetch = (async (u: any, o: any) => { const url = String(u); if (!url.startsWith('https://exp.host/')) return real(u, o); const b = JSON.parse(o.body); if (url.endsWith('/send')) { sent.push(b); return Response.json({ data: ticket }) } return Response.json({ data: { [b.ids[0]]: receipt } }) }) as any })
@@ -46,11 +47,21 @@ test('everyone hears about a new job once, except its owner and people who switc
   const boss = await user('Job Owner'), a = await user('Student One'), b = await user('Student Two'), cat = await db.category.findFirstOrThrow({ where: { slug: 'jobs' } }), t0 = new Date(), at = (s: number) => new Date(t0.getTime() + s * 1000)
   const job = (title: string, s: number) => db.listing.create({ data: { title, slug: title.toLowerCase().replace(/ /g, '-'), description: title, module: 'JOB', categoryId: cat.id, ownerId: boss.id, status: 'PUBLISHED', publishedAt: at(s), job: { create: { company: 'Lakshmi Traders' } } } })
   const got = async (id: string) => (await db.notification.findMany({ where: { userId: id, type: 'NEW_JOB' }, orderBy: { createdAt: 'asc' } })).map((x) => x.title)
-  await job('Old one', -50); await announceJobs(t0); assert.deepEqual(await got(a.id), [])
+  await job('Old one', -50); await announce(t0); assert.deepEqual(await got(a.id), [])
   await call('PUT', '/me/notification-preferences', { type: 'NEW_JOB', push: false, email: true }, b); await db.pushToken.create({ data: { token: T, userId: a.id, platform: 'android' } }); ticket = { status: 'ok', id: 'T9' }; receipt = { status: 'ok' }
-  await job('Shop helper', 5); await announceJobs(at(10)); await announceJobs(at(20)); await work(); assert.deepEqual(await got(a.id), ['New job: Shop helper']); assert.deepEqual(await got(b.id), []); assert.deepEqual(await got(boss.id), []); const p = sent.at(-1); assert.equal(p.title, 'New job: Shop helper'); assert.equal(p.data.link, '/listing/shop-helper/')
-  await job('Driver', 25); await job('Cook', 26); await announceJobs(at(30)); assert.equal((await got(a.id)).at(-1), '2 new jobs in Kakinada')
-  await job('Tailor', 31); await Promise.all([announceJobs(at(32)), announceJobs(at(33)), announceJobs(at(33))]); await announceJobs(at(34)); assert.equal((await got(a.id)).length, 3)
+  await job('Shop helper', 5); await announce(at(10)); await announce(at(20)); await work(); assert.deepEqual(await got(a.id), ['New job: Shop helper']); assert.deepEqual(await got(b.id), []); assert.deepEqual(await got(boss.id), []); const p = sent.at(-1); assert.equal(p.title, 'New job: Shop helper'); assert.equal(p.data.link, '/listing/shop-helper/')
+  await job('Driver', 25); await job('Cook', 26); await announce(at(30)); assert.equal((await got(a.id)).at(-1), '2 new jobs in Kakinada')
+  await job('Tailor', 31); await Promise.all([announce(at(32)), announce(at(33)), announce(at(33))]); await announce(at(34)); assert.equal((await got(a.id)).length, 3)
   /* Renewed: not news again. */
-  await db.listing.updateMany({ where: { title: 'Shop helper' }, data: { publishedAt: at(35) } }); await announceJobs(at(40)); assert.equal((await got(a.id)).length, 3); assert.equal(await db.notificationDelivery.count({ where: { channel: 'email', notification: { type: 'NEW_JOB' } } }), 0)
+  await db.listing.updateMany({ where: { title: 'Shop helper' }, data: { publishedAt: at(35) } }); await announce(at(40)); assert.equal((await got(a.id)).length, 3); assert.equal(await db.notificationDelivery.count({ where: { channel: 'email', notification: { type: 'NEW_JOB' } } }), 0)
+})
+test('homes, shops, events and diaries are told as well, apart from jobs', async () => {
+  const a = await user('Reader One'), boss = await staff(), t0 = new Date(Date.now() + 100_000), at = (s: number) => new Date(t0.getTime() + s * 1000), cat = await db.category.findFirstOrThrow({ where: { module: 'PROPERTY_RENT' } }), got = async () => (await db.notification.findMany({ where: { userId: a.id, type: 'NEW_POST' }, orderBy: { createdAt: 'asc' } })).map((x) => `${x.title}|${x.link}`)
+  await announce(t0); await db.listing.create({ data: { title: '2 BHK near beach', slug: 'beach-2bhk', description: 'x', module: 'PROPERTY_RENT', categoryId: cat.id, ownerId: boss.id, status: 'PUBLISHED', publishedAt: at(5) } }); await announce(at(10)); assert.deepEqual(await got(), ['New for rent: 2 BHK near beach|/listing/beach-2bhk/']); assert.equal(await db.notification.count({ where: { userId: boss.id, type: 'NEW_POST' } }), 1)
+  await db.diaryPost.create({ data: { title: 'Beach morning', slug: 'beach-morning', category: 'highlights', authorId: boss.id, published: true, publishedAt: at(15) } }); await announce(at(20)); await announce(at(30)); assert.equal((await got()).at(-1), 'HK Diaries: Beach morning|/diaries/beach-morning/'); assert.equal((await got()).length, 2); assert.equal(await db.notificationDelivery.count({ where: { channel: 'email', notification: { type: 'NEW_POST' } } }), 0)
+})
+test('staff hear at once about something that waits for approval', async () => {
+  const boss = await staff(), poster = await user('New Poster'), cat = await db.category.findFirstOrThrow({ where: { slug: 'jobs' } })
+  const r = await call('POST', '/me/listings', { categoryId: cat.id, title: 'Tea stall helper', description: 'Morning work at a tea stall near the bus stand.', phone: '9876543210', job: { company: 'Tea Stall' } }, poster); assert.equal(r.status, 201)
+  const n = await db.notification.findMany({ where: { userId: boss.id, title: { contains: 'to check' } } }); assert.equal(n.length, 1); assert.equal(n[0].title, 'New job to check: Tea stall helper'); assert.match(n[0].body, /^New Poster sent JOB-\d+\./); assert.match(n[0].link!, /\/listings\?q=JOB-\d+$/); assert.equal(await db.notification.count({ where: { userId: poster.id } }), 0); await pushReport()
 })
