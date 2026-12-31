@@ -35,8 +35,8 @@ async function record(kind: Kind, ip: string | null, detail?: string, userId?: s
   const when = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }), subject = `Hello Kakinada security: ${KINDS[kind]}`
   const text = [KINDS[kind] + (need > 1 ? ` (${n} times in 15 minutes)` : ''), detail ? `What: ${detail}` : null, ip ? `From address: ${ip}` : null, `When: ${when}`, '', ADVICE[kind], '', `Security page: ${env.ADMIN_URL}/security`].filter((x) => x != null).join('\n')
   if (env.NODE_ENV !== 'production') alerts.push({ subject, text })
-  /* Straight to the mail server: an alert must not wait for the job queue. */
-  if (mailer && env.NODE_ENV !== 'test') { const to = (await db.user.findMany({ where: { status: 'ACTIVE', adminRoleId: { not: null }, emailVerifiedAt: { not: null } }, include: { adminRole: true } })).filter((u) => json<string[]>(u.adminRole!.permissions, []).includes('audit.read')).map((u) => u.email!); for (const x of to) await mailer.sendMail({ from: mailFrom, to: x, subject, text, priority: 'high' }).catch((err) => console.error('[security] mail:', err.message)) }
+  /* The owner wants alerts on the phone and not by mail. So mail goes only for real danger, and only to staff who have no phone connected: nobody may miss a break-in. */
+  if (mailer && env.NODE_ENV !== 'test' && !['CHANGE', 'BLOCKED', 'DENIED'].includes(kind)) { const to = (await db.user.findMany({ where: { status: 'ACTIVE', adminRoleId: { not: null }, emailVerifiedAt: { not: null }, pushTokens: { none: {} } }, include: { adminRole: true } })).filter((u) => json<string[]>(u.adminRole!.permissions, []).includes('audit.read')).map((u) => u.email!); for (const x of to) await mailer.sendMail({ from: mailFrom, to: x, subject, text, priority: 'high' }).catch((err) => console.error('[security] mail:', err.message)) }
   await notifyStaff('audit.read', { title: subject, body: `${detail ?? ''} ${ADVICE[kind]}`.trim(), dedupeKey: key })
 }
 
