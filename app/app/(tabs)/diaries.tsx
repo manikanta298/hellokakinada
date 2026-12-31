@@ -3,6 +3,7 @@ import { useIsFocused } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Linking, Pressable, Share, View } from 'react-native'
 import { Gallery } from '@/components/gallery'
+import { useBarRoom } from '@/components/tab-bar'
 import { Featured } from '@/components/row'
 import { Btn, C, Note, T, Wait } from '@/components/ui'
 import { api, secret, visitorKey, WEB } from '@/lib/api'
@@ -20,7 +21,7 @@ function Post({ p, near, liked, setLiked }: { p: any; near: boolean; liked: bool
 }
 /* HK Diaries. Only staff post, from the admin panel. */
 export default function Diaries() {
-  const { meta } = useApp(), here = useIsFocused(), [d, setD] = useState<any>(), [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [near, setNear] = useState<string>(), [likes, setLikes] = useState<string[]>([]), ask = useRef(0)
+  const room = useBarRoom(), { meta } = useApp(), here = useIsFocused(), [d, setD] = useState<any>(), [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [near, setNear] = useState<string>(), [likes, setLikes] = useState<string[]>([]), ask = useRef(0)
   useEffect(() => { secret.get(key).then((x) => { try { setLikes(JSON.parse(x ?? '[]')) } catch {} }) }, [])
   const load = useCallback(async (page = 1) => { const id = ++ask.current; setBusy(true); try { const r = await api('GET', `/diaries?limit=10&page=${page}`); if (id !== ask.current) return; setError(undefined); setD((o: any) => (page > 1 && o ? { ...r, items: [...o.items, ...r.items.filter((x: any) => !o.items.some((y: any) => y.id === x.id))] } : r)) } catch (e: any) { if (id === ask.current) setError(e.message) } finally { if (id === ask.current) setBusy(false) } }, [])
   useEffect(() => { load() }, [load])
@@ -29,6 +30,6 @@ export default function Diaries() {
   return <FlatList style={{ backgroundColor: '#fff' }} data={d.items} keyExtractor={(x: any) => x.id} extraData={[near, likes, here]} viewabilityConfig={{ itemVisiblePercentThreshold: 55 }} onViewableItemsChanged={seen} refreshing={busy && d.page === 1} onRefresh={() => load()} onEndReachedThreshold={0.6} onEndReached={() => { if (!busy && d.page < d.pages) load(d.page + 1) }} windowSize={5}
     ListHeaderComponent={<View style={{ paddingBottom: 14 }}><T c={C.soft} style={{ paddingHorizontal: 16 }}>Every Moment. Every Story.</T>{error && <View style={{ padding: 16 }}><Note kind="error">{error}</Note></View>}</View>}
     ListEmptyComponent={<T c={C.soft} style={{ textAlign: 'center', padding: 32 }}>The first photos and videos from Kakinada are on their way.</T>}
-    ListFooterComponent={<View style={{ padding: 16, paddingTop: 4, gap: 14 }}>{busy && d.page > 1 && <ActivityIndicator color={C.sea} />}<View style={{ backgroundColor: C.salt, borderRadius: 24, padding: 18, gap: 10 }}><T v="h3" c={C.deep}>Want your video or photo here?</T><T v="s" c={C.soft}>Write to us with your name, your number and what it shows. We check every one and post it ourselves.</T><Btn small icon="email-outline" label={mail ? 'Email us' : 'Contact us'} onPress={() => Linking.openURL(mail ? `mailto:${mail}?subject=${encodeURIComponent('My video for HK Diaries')}&body=${encodeURIComponent('Name:\nMobile number:\nWhat the video or photo shows:\n')}` : `${WEB}/support/`).catch(() => Linking.openURL(`${WEB}/support/`))} /></View></View>}
+    ListFooterComponent={<View style={{ padding: 16, paddingTop: 4, paddingBottom: room, gap: 14 }}>{busy && d.page > 1 && <ActivityIndicator color={C.sea} />}<View style={{ backgroundColor: C.salt, borderRadius: 24, padding: 18, gap: 10 }}><T v="h3" c={C.deep}>Want your video or photo here?</T><T v="s" c={C.soft}>Write to us with your name, your number and what it shows. We check every one and post it ourselves.</T><Btn small icon="email-outline" label={mail ? 'Email us' : 'Contact us'} onPress={() => Linking.openURL(mail ? `mailto:${mail}?subject=${encodeURIComponent('My video for HK Diaries')}&body=${encodeURIComponent('Name:\nMobile number:\nWhat the video or photo shows:\n')}` : `${WEB}/support/`).catch(() => Linking.openURL(`${WEB}/support/`))} /></View></View>}
     renderItem={({ item: p }: any) => <Post p={p} near={here && near === p.id} liked={likes.includes(p.id)} setLiked={(v) => setLikes((o) => { const x = v ? [...o, p.id].slice(-100) : o.filter((y) => y !== p.id); secret.set(key, JSON.stringify(x)).catch(() => {}); return x })} />} />
 }
