@@ -7,6 +7,7 @@ import type { Listing } from '@/lib/types'
 import { track } from './analytics'
 import { WhatsApp } from './icons'
 import { Dialog, Field, Note, useAction, useMe } from './ui'
+import { useLocked } from './wall'
 type Cfg = { popupEnabled: boolean; popupDelaySec: number; popupReappearSec: number; engagedStaySec: number; consentText: string }
 const resumeProblem = (f: File) => (!/\.(pdf|docx?)$/i.test(f.name) ? 'Choose a PDF, DOC or DOCX file.' : f.size > 1024 * 1024 ? 'This file is larger than 1 MB. Choose a smaller one.' : '')
 function Resume({ file, error, onPick }: { file?: File; error: string; onPick: (f?: File) => void }) {
@@ -28,7 +29,8 @@ function EnquiryForm({ l, type, cfg, onDone }: { l: Listing; type: 'ENQUIRY' | '
     <button className="btn" disabled={a.busy}>{type === 'JOB_APPLICATION' ? 'Send application' : 'Send enquiry'}</button></form>
 }
 function WriteTo({ l, onClose }: { l: Listing; onClose: () => void }) { const a = useAction(), router = useRouter(); return <Dialog title={`Write to ${l.owner.name}`} onClose={onClose}><form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); const r = await a.run(() => api('POST', '/me/messages', { listingId: l.id, body: new FormData(e.currentTarget).get('body') })); if (r) router.push(`/dashboard/messages/?with=${r.userId}&listing=${l.id}`) }}>{a.error && <Note kind="error">{Object.values(a.fields)[0] ?? a.error.message}</Note>}<Field label="Message" hint="They see your name, but not your number.">{(p) => <textarea {...p} name="body" maxLength={4000} required />}</Field><button className="btn" disabled={a.busy}>Send message</button></form></Dialog> }
-export function ListingActions({ l }: { l: Listing }) {
+export function ListingActions({ l, wall }: { l: Listing; wall?: boolean }) {
+  const shut = useRef(false); shut.current = useLocked(wall)
   const { me } = useMe(), router = useRouter(), [cfg, setCfg] = useState<Cfg>(), [open, setOpen] = useState<null | 'ENQUIRY' | 'POPUP' | 'JOB_APPLICATION'>(null), [phone, setPhone] = useState(l.phone), [saved, setSaved] = useState(false), [msg, setMsg] = useState(false), a = useAction(), openRef = useRef(open); openRef.current = open
   useEffect(() => { api<Cfg>('GET', '/leads/config').then(setCfg).catch(() => {}) }, [])
   useEffect(() => { if (me) api<Listing[]>('GET', '/me/favourites').then((f) => setSaved(f.some((x) => x.id === l.id))).catch(() => {}) }, [me, l.id])
@@ -36,7 +38,7 @@ export function ListingActions({ l }: { l: Listing }) {
   useEffect(() => {
     if (!cfg) return; const stay = setTimeout(() => { if (!document.hidden) api('POST', `/listings/${l.id}/track`, { visitorKey: visitorKey(), staySec: cfg.engagedStaySec }).catch(() => {}) }, cfg.engagedStaySec * 1000)
     /* The popup waits its delay, comes back only after the set time once skipped, and never again after it was sent. */
-    const last = Number(store.get('hk_popup_at') ?? 0), pop = cfg.popupEnabled && !store.get('hk_lead_done') && Date.now() - last > cfg.popupReappearSec * 1000 ? setTimeout(() => { if (!openRef.current && !document.querySelector('dialog[open]')) { store.set('hk_popup_at', String(Date.now())); setOpen('POPUP') } }, cfg.popupDelaySec * 1000) : undefined
+    const last = Number(store.get('hk_popup_at') ?? 0), pop = cfg.popupEnabled && !store.get('hk_lead_done') && Date.now() - last > cfg.popupReappearSec * 1000 ? setTimeout(() => { if (!shut.current && !openRef.current && !document.querySelector('dialog[open]')) { store.set('hk_popup_at', String(Date.now())); setOpen('POPUP') } }, cfg.popupDelaySec * 1000) : undefined
     return () => { clearTimeout(stay); clearTimeout(pop) }
   }, [cfg, l.id])
   const contact = async (type: 'CALL' | 'WHATSAPP') => { const w = type === 'WHATSAPP' ? window.open('', '_blank') : null, r = await a.run(() => api('POST', `/listings/${l.id}/contact`, { type, visitorKey: visitorKey() })); if (!r) return w?.close(); track('contact_opened', { type, category: l.category.slug }); if (w) { w.opener = null; w.location.href = r.url } else setPhone(r.phone) }

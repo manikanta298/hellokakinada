@@ -13,7 +13,7 @@ export const settingSchemas = {
   uploads: z.object({ photoMb: z.number().int().min(1).max(30), videoMb: z.number().int().min(5).max(500), videoKeepDays: z.number().int().min(0) }),
   /* Build numbers of the Android app. Below `minBuild` the app asks for an update and shows nothing else. */
   app: z.object({ latestBuild: z.number().int().min(0), minBuild: z.number().int().min(0), storeUrl: z.string().refine((v) => !v || /^https:\/\//.test(v), 'Use an address that starts with https://') }).refine((v) => v.minBuild <= v.latestBuild, { path: ['minBuild'], message: 'The oldest allowed build cannot be newer than the newest one.' }),
-  site: z.object({ supportPhone: z.string(), supportEmail: z.string(), notice: z.string(), noticeLink: z.string() }),
+  site: z.object({ supportPhone: z.string(), supportEmail: z.string(), notice: z.string(), noticeLink: z.string(), /* A post opens only for people who have signed in. Lists stay open to everyone. */ loginToOpen: z.boolean() }),
 }
 export type Settings = { [K in keyof typeof settingSchemas]: z.infer<(typeof settingSchemas)[K]> }
 export const defaults: Settings = {
@@ -26,6 +26,6 @@ export const defaults: Settings = {
   banner: { slider: true, seconds: 6 },
   uploads: { photoMb: 15, videoMb: 100, videoKeepDays: 0 },
   app: { latestBuild: 0, minBuild: 0, storeUrl: 'https://play.google.com/store/apps/details?id=in.hellokakinada.app' },
-  site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '' },
+  site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '', loginToOpen: true },
 }
 export async function setting<K extends keyof Settings>(key: K): Promise<Settings[K]> { const r = await db.setting.findUnique({ where: { key } }); return { ...defaults[key], ...json(r?.value, {}) } as Settings[K] }
