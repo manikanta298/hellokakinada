@@ -4,7 +4,7 @@ import Constants from 'expo-constants'
 import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
-import { api } from './api'
+import { api, signedIn } from './api'
 const real = () => Platform.OS !== 'web' && Device.isDevice, KEPT = 'push-token'
 /* High importance: the message drops down at the top of the screen with a sound. Android fixes a channel's importance when it is made, so this is not the old "default" one. */
 const channel = async () => { if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('alerts', { name: 'Hello Kakinada alerts', importance: Notifications.AndroidImportance.HIGH, sound: 'default' }) }
@@ -26,7 +26,12 @@ async function ask(turn: '1' | '2') {
   await asking; const p = await Notifications.getPermissionsAsync(), had = (await AsyncStorage.getItem('push-asked')) ?? '0'; if (p.granted || !p.canAskAgain || had >= turn) return p
   const q = AsyncStorage.setItem('push-asked', turn).then(() => Notifications.requestPermissionsAsync()); asking = q.catch(() => {}); try { return await q } finally { asking = null }
 }
-export async function askAtFirst() { if (!real()) return; try { await channel(); await ask('1') } catch { /* asked again after sign-in */ } }
+export async function askAtFirst() { if (!real()) return; try { await channel(); await ask('1'); await guestPush() } catch { /* asked again after sign-in */ } }
+/* Nobody is signed in on this phone: it still hears of new posts. */
+export async function guestPush() {
+  if (!real() || signedIn()) return
+  try { await channel(); const projectId = Constants.expoConfig?.extra?.eas?.projectId; if (!projectId || !(await Notifications.getPermissionsAsync()).granted) return; const t = await Notifications.getExpoPushTokenAsync({ projectId }); if (!signedIn()) await api('POST', '/push-tokens', { token: t.data, platform: Platform.OS }) } catch { /* tried again at the next start */ }
+}
 /* After sign-in and at every start. */
 export async function keepPush() {
   if (!real()) return

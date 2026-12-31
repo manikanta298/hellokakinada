@@ -1,5 +1,6 @@
 import { db, json } from '../lib/db.ts'
 import { notify } from '../lib/notify.ts'
+import { enqueue } from '../lib/queue.ts'
 import { publicWhere } from './listings.ts'
 /* Everyone hears about whatever is new: in the bell, and on the phone when they have the app. Every way something can go live (approval, staff, a bulk upload) ends in “publishedAt”, so that is what is looked at.
    Things that went live since the last look are told together: one by name, several as a number. Jobs are told apart from the rest, so that members can switch off the one and keep the other. */
@@ -28,6 +29,7 @@ async function tell({ key, type, find, many }: Feed, now: Date) {
     /* Only one runner gets this round, also when the API and a worker look at the same moment. */
     const old = JSON.stringify(json(row.value, {})), won = await db.$transaction(async (tx) => { const r = await tx.$queryRaw<{ v: unknown }[]>`SELECT value v FROM Setting WHERE \`key\` = ${key} FOR UPDATE`; if (JSON.stringify(json(r[0].v, {})) !== old) return false; await tx.setting.update({ where: { key }, data: { value: m } }); return true }); if (!won) return 0
   }
+  const line = (mine: Item[]) => (mine.length === 1 ? { title: `${mine[0].what}: ${mine[0].title}`.slice(0, 120), body: mine[0].line, link: mine[0].link } : { title: many(mine.length), body: `${mine.slice(0, 3).map((x) => x.title).join(', ')}${mine.length > 3 ? ' and more' : ''}.`, link: type === 'NEW_JOB' ? '/search/?module=JOB' : mine.every((x) => x.link.startsWith('/diaries/')) ? '/diaries/' : '/search/' })
   /* Stopped half-way, the next run comes here with the same items and goes on from the last member. */
   const items = m.ids?.length ? await find({ ids: m.ids }) : []; let n = 0
   while (items.length) {
@@ -35,10 +37,11 @@ async function tell({ key, type, find, many }: Feed, now: Date) {
     const u = await db.user.findMany({ where: { status: 'ACTIVE', OR: [{ mobileVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }], notificationPrefs: { none: { type, push: false } }, ...(m.after && { id: { gt: m.after } }) }, orderBy: { id: 'asc' }, take: 500, select: { id: true } }); if (!u.length) break
     for (const { id } of u) {
       /* An owner is told “Your listing is live” instead. Staff who post something themselves get no such line, so they hear it like everyone. */
-      const mine = items.filter((i) => i.ownerId !== id || i.staff), i = mine[0]; if (!i) continue
-      await notify({ userId: id, type, ...(mine.length === 1 ? { title: `${i.what}: ${i.title}`.slice(0, 120), body: i.line, link: i.link } : { title: many(mine.length), body: `${mine.slice(0, 3).map((x) => x.title).join(', ')}${mine.length > 3 ? ' and more' : ''}.`, link: type === 'NEW_JOB' ? '/search/?module=JOB' : mine.every((x) => x.link.startsWith('/diaries/')) ? '/diaries/' : '/search/' }), dedupeKey: `${type === 'NEW_JOB' ? 'newjobs' : 'newposts'}:${m.to}:${id}` }); n++
+      const mine = items.filter((i) => i.ownerId !== id || i.staff), any = mine.length; if (!any) continue
+      await notify({ userId: id, type, ...line(mine), dedupeKey: `${type === 'NEW_JOB' ? 'newjobs' : 'newposts'}:${m.to}:${id}` }); n++
     }
     m = { ...m, after: u.at(-1)!.id }; await mark(m)
   }
+  if (items.length) await enqueue('push.guests', line(items), { uniqueKey: `guests:${type}:${m.to}` })
   await mark({ at: m.to! }); return n
 }

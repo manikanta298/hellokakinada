@@ -3,14 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Notifications from 'expo-notifications'
 import { AppState as Phone, Platform } from 'react-native'
 import { api, ApiFail, loadToken, setToken, whenExpired } from './api'
-import { dropPush, keepPush } from './push'
+import { dropPush, guestPush, keepPush } from './push'
 type S = { me: any; ready: boolean; meta: any; metaError?: string; loadMeta: () => void; refresh: () => Promise<void>; signedIn: (r: any) => Promise<void>; signOut: () => Promise<void> }
 const Ctx = createContext<S>(null as any); export const useApp = () => useContext(Ctx)
 export function AppState({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<any>(null), [ready, setReady] = useState(false), [meta, setMeta] = useState<any>(), [metaError, setErr] = useState<string>()
   const refresh = useCallback(async () => { try { setMe(await api('GET', '/me')) } catch (e) { if ((e as ApiFail).status === 401) setMe(null) } }, []), loadMeta = useCallback(() => { setErr(undefined); api('GET', '/meta').then((m) => { setMeta(m); AsyncStorage.setItem('c:/meta', JSON.stringify(m)).catch(() => {}) }).catch(async (e) => { const m = await AsyncStorage.getItem('c:/meta').catch(() => null); if (m) setMeta(JSON.parse(m)); else setErr(e.message) }) }, [])
   useEffect(() => { whenExpired(() => setMe(null)); loadMeta(); (async () => { if (await loadToken()) await refresh(); setReady(true) })() }, [refresh, loadMeta])
-  useEffect(() => { if (me?.id) keepPush() }, [me?.id])
+  useEffect(() => { if (me?.id) keepPush(); else if (ready) guestPush() }, [me?.id, ready])
   /* The dot on the bell looks for news twice a minute, and follows an alert that arrives while the app is open, and the app coming back to the front. */
   useEffect(() => { if (!me?.id || Platform.OS === 'web') return; const a = Notifications.addNotificationReceivedListener(() => { refresh() }), b = Phone.addEventListener('change', (x) => { if (x === 'active') refresh() }), t = setInterval(() => { if (Phone.currentState === 'active') refresh() }, 30_000); return () => { a.remove(); b.remove(); clearInterval(t) } }, [me?.id, refresh])
   return <Ctx.Provider value={{ me, ready, meta, metaError, loadMeta, refresh, signedIn: async (r) => { await setToken(r.token); setMe(r.user) }, signOut: async () => { await dropPush(); await api('POST', '/auth/logout').catch(() => {}); await setToken(null); setMe(null) } }}>{children}</Ctx.Provider>

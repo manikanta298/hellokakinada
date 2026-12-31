@@ -1123,6 +1123,15 @@ model PushToken {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+/// A phone with the app where nobody is signed in. It hears only what is public: new posts
+model GuestPhone {
+  token     String   @id @db.VarChar(180)
+  platform  String   @db.VarChar(10)
+  updatedAt DateTime @updatedAt
+
+  @@index([updatedAt])
+}
+
 model BackgroundJob {
   id        String    @id @default(cuid())
   type      String    @db.VarChar(40)

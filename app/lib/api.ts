@@ -4,6 +4,7 @@ export const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000', W
 /* Phones keep secrets in the system keychain. The browser branch exists only for development previews. */
 export const secret = { get: async (k: string) => (Platform.OS === 'web' ? localStorage.getItem(k) : SecureStore.getItemAsync(k)), set: async (k: string, v: string | null) => { if (Platform.OS === 'web') v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); else if (v == null) await SecureStore.deleteItemAsync(k); else await SecureStore.setItemAsync(k, v) } }
 let token: string | null = null; export const setToken = async (t: string | null) => { token = t; await secret.set('hk_token', t) }; export const loadToken = async () => (token = await secret.get('hk_token'))
+export const signedIn = () => !!token
 export const authHeader = (): Record<string, string> => (token ? { authorization: `Bearer ${token}` } : {})
 let onExpired = () => {}; export const whenExpired = (f: () => void) => { onExpired = f }
 export class ApiFail extends Error { constructor(public status: number, public code: string, message: string, public details?: any) { super(message) } get fields(): Record<string, string> { return this.details?.fields ?? {} } }

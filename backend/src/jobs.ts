@@ -2,7 +2,7 @@ import mariadb, { type Connection } from 'mariadb'
 import { env } from './config.ts'
 import { db } from './lib/db.ts'
 import { deliver } from './lib/notify.ts'
-import { checkReceipt, pushHello } from './lib/push.ts'
+import { checkReceipt, pushGuests, pushHello } from './lib/push.ts'
 import { runNext, type Handler } from './lib/queue.ts'
 import { fetchListingImages } from './modules/bulk.ts'
 import { forwardLead } from './modules/leads.ts'
@@ -13,7 +13,7 @@ import { reconcile } from './modules/payments.ts'
 import { sendTick, syncTemplates } from './modules/whatsapp.ts'
 import { whatsapp } from './providers/whatsapp.ts'
 /* Background work, written once and run in one of two ways: a permanent worker (VPS), or short bursts started by a cron job (shared hosting). */
-export const handlers: Record<string, Handler> = { 'notification.deliver': deliver, 'media.remove': removeFiles, 'push.hello': pushHello, 'push.receipt': checkReceipt, 'notification.broadcast': broadcast, 'lead.forward': forwardLead, 'listing.images': fetchListingImages }
+export const handlers: Record<string, Handler> = { 'notification.deliver': deliver, 'media.remove': removeFiles, 'push.hello': pushHello, 'push.guests': pushGuests, 'push.receipt': checkReceipt, 'notification.broadcast': broadcast, 'lead.forward': forwardLead, 'listing.images': fetchListingImages }
 export const safe = async (n: string, f: () => Promise<unknown>) => { try { return await f() } catch (e: any) { console.error(`[jobs] ${n}: ${e.stack ?? e}`); return false } }
 /* Named database locks keep each kind of work to one runner, however many are started. They need a connection of their own. */
 const u = new URL(env.DATABASE_URL)
