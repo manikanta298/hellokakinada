@@ -70,18 +70,18 @@ export async function search(q: z.infer<typeof Search>, me?: string) {
   /* Someone who is signed in does not see the listings of members they blocked. */
   if (me) where.NOT = { owner: { blockedBy: { some: { blockerId: me } } } }
   const orderBy: Prisma.ListingOrderByWithRelationInput[] = { recent: [{ featuredUntil: 'desc' as const }, { publishedAt: 'desc' as const }], title: [{ title: 'asc' as const }], rating: [{ ratingAvg: 'desc' as const }, { ratingCount: 'desc' as const }], 'price-asc': [{ pricePaise: 'asc' as const }], 'price-desc': [{ pricePaise: 'desc' as const }] }[q.sort]
-  const [items, total, free, cfg] = await Promise.all([db.listing.findMany({ where, orderBy: [...orderBy, { id: q.sort === 'recent' ? ('desc' as const) : ('asc' as const) }], ...skip(q), include: listingInclude() }), db.listing.count({ where }), freeBenefits(), setting('listing')])
-  return paged(items.map((l) => view(l, { free, phonePublic: cfg.phoneVisibility === 'PUBLIC' })), total, q)
+  const [items, total, free, cfg] = await Promise.all([db.listing.findMany({ where, orderBy: [...orderBy, { id: q.sort === 'recent' ? ('desc' as const) : ('asc' as const) }], ...skip(q), include: listingInclude() }), db.listing.count({ where }), freeBenefits(), setting('listing')]), open = cfg.phoneVisibility === 'PUBLIC' && (!!me || !(await setting('site')).loginToOpen)
+  return paged(items.map((l) => view(l, { free, phonePublic: open })), total, q)
 }
 route('get', '/listings', { summary: 'Search published listings', access: 'public', query: Search, handler: ({ query, req }) => search(query, req.auth?.user.id) })
 route('get', '/listings/suggest', { summary: 'Search suggestions', access: 'public', query: z.object({ q: z.string().trim().min(2).max(60) }), async handler({ query }) {
   const [categories, listings, locations] = await Promise.all([db.category.findMany({ where: { active: true, name: { contains: like(query.q) } }, take: 4, select: { name: true, slug: true } }), db.listing.findMany({ where: { ...publicWhere(), title: { contains: like(query.q) } }, take: 5, select: { title: true, slug: true } }), db.location.findMany({ where: { active: true, name: { contains: like(query.q) } }, take: 3, select: { name: true, slug: true } })])
   return { categories, listings, locations }
 } })
-route('get', '/listings/:slug', { summary: 'One published listing by slug', access: 'public', async handler({ params }) {
+route('get', '/listings/:slug', { summary: 'One published listing by slug', access: 'public', async handler({ req, params }) {
   const l = await db.listing.findFirst({ where: { slug: params.slug, ...publicWhere() }, include: listingInclude() }); if (!l) throw notFound('Listing')
   const [free, cfg, related, reviews] = await Promise.all([freeBenefits(), setting('listing'), db.listing.findMany({ where: { ...publicWhere(), categoryId: l.categoryId, id: { not: l.id } }, orderBy: [{ featuredUntil: 'desc' }, { publishedAt: 'desc' }], take: 4, include: listingInclude() }), db.review.findMany({ where: { listingId: l.id, status: 'APPROVED' }, orderBy: { createdAt: 'desc' }, take: 20, include: { user: { select: { name: true } } } })])
-  const o = { free, phonePublic: cfg.phoneVisibility === 'PUBLIC' }
+  const o = { free, phonePublic: cfg.phoneVisibility === 'PUBLIC' && (!!req.auth || !(await setting('site')).loginToOpen) }
   return { ...view(l, o), related: related.map((r) => view(r, o)), reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, body: r.body, reply: r.reply, repliedAt: r.repliedAt, name: r.user.name, createdAt: r.createdAt })) }
 } })
 route('get', '/vendors/:slug', { summary: 'Public profile of a listing owner', access: 'public', async handler({ params }) { const u = await db.user.findFirst({ where: { slug: params.slug, status: 'ACTIVE' } }); if (!u || !(await db.listing.count({ where: { ownerId: u.id, ...publicWhere() } }))) throw notFound('Profile'); return { name: u.name, slug: u.slug, bio: u.bio, verified: !!u.verifiedAt, memberSince: u.createdAt } } })

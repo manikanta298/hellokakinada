@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { Engagement } from '../generated/enums.ts'
 import { audit } from '../lib/audit.ts'
 import { db } from '../lib/db.ts'
-import { bad, notFound } from '../lib/errors.ts'
+import { ApiError, bad, notFound } from '../lib/errors.ts'
 import { Page, paged, route, skip } from '../lib/http.ts'
 import { notify } from '../lib/notify.ts'
 import { hit } from '../lib/ratelimit.ts'
@@ -64,6 +64,8 @@ route('post', '/listings/:id/leads', { before: [withResume], tag: 'leads', summa
   return { id: lead.id }
 } })
 route('post', '/listings/:id/contact', { tag: 'leads', summary: 'Reveal the phone number or WhatsApp link, and log it', access: 'public', body: z.object({ type: z.enum(['CALL', 'WHATSAPP', 'PHONE_REVEAL']), visitorKey: visitor, source }), async handler({ req, params, body }) {
+  /* The same rule as on the screens, kept here as well: a number is given only to people who signed in, while staff keep that switch on. */
+  if (!req.auth && (await setting('site')).loginToOpen) throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in to see the contact number.')
   await hit(`contact:${req.ip}`, 40, 3600, 'You have opened many contacts. Please try again later.'); const l = await live(params.id)
   const b = plan(l)?.benefits ?? (await freeBenefits()), num = body.type === 'WHATSAPP' ? (b.whatsappButton ? l.whatsapp ?? l.phone : null) : l.phone
   if (!num) throw notFound('Contact number')
