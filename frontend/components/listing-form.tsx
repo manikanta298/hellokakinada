@@ -5,7 +5,7 @@ import { api } from '@/lib/client'
 import type { Meta } from '@/lib/types'
 import { Field, Note, useAction } from './ui'
 import { ids, sending, shots, Uploader, type Shot } from './uploader'
-const S = (o: [string, string][] | string[]) => o.map((x) => (Array.isArray(x) ? <option key={x[0]} value={x[0]}>{x[1]}</option> : <option key={x}>{x}</option>)), DAYS = ['Monday to Friday', 'Saturday', 'Sunday']
+const S = (o: [string, string][] | string[]) => o.map((x) => (Array.isArray(x) ? <option key={x[0]} value={x[0]}>{x[1]}</option> : <option key={x} value={x}>{x}</option>)), DAYS = ['Monday to Friday', 'Saturday', 'Sunday']
 const local = (d?: string | null, time = false) => { if (!d) return ''; const x = new Date(+new Date(d) + 330 * 60000).toISOString(); return time ? x.slice(0, 16) : x.slice(0, 10) }
 /* Used for both a new listing and an edit. The server decides what is valid; this form only shows its answers next to the right field. */
 export function ListingForm({ meta, initial, category }: { meta: Meta; initial?: any; category?: string }) {

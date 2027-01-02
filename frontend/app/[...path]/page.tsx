@@ -11,5 +11,5 @@ export default async function Page({ params }: P) {
   const { slug, full } = await slugOf(params), c = slug ? await load(slug) : null
   if (!c) { const r = full.length < 190 ? await get<{ to: string }>(`/redirect?path=${encodeURIComponent(full)}`, 0) : null; if (r) permanentRedirect(r.to); notFound() }
   const html = sanitize(c.html, { allowedTags: [...sanitize.defaults.allowedTags, 'img', 'h1', 'h2', 'figure', 'figcaption'], allowedAttributes: { a: ['href', 'title', 'rel'], img: ['src', 'alt', 'width', 'height', 'loading'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'] }, transformTags: { h1: 'h2' } })
-  return <article className="wrap py-8"><h1>{c.title}</h1><div className="prose-hk mt-6" dangerouslySetInnerHTML={{ __html: html }} /></article>
+  return <article className="wrap py-8"><h1>{c.title}</h1><div translate="no" className="prose-hk mt-6" dangerouslySetInnerHTML={{ __html: html }} /></article>
 }
