@@ -1,7 +1,7 @@
 'use client'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { api, ApiFail } from '@/lib/client'
-export type Me = { id: string; name: string; mobile: string; email: string | null; bio: string | null; slug: string; unread: number; hasPassword: boolean; location: any; primaryProfileType: any; extraProfileTypes: any[] }
+export type Me = { id: string; name: string; mobile: string; email: string | null; bio: string | null; slug: string; photo: string | null; verified: boolean; unread: number; hasPassword: boolean; location: any; primaryProfileType: any; extraProfileTypes: any[] }
 const Ctx = createContext<{ me: Me | null | undefined; refresh: () => Promise<void> }>({ me: undefined, refresh: async () => {} })
 export const useMe = () => useContext(Ctx)
 export function Session({ children }: { children: ReactNode }) { const [me, set] = useState<Me | null>(); const refresh = useCallback(async () => { try { set(await api('GET', '/me')) } catch (e) { if ((e as ApiFail).status === 401) set(null); else set((m) => m ?? null) } }, []); useEffect(() => { refresh() }, [refresh])

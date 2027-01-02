@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Act, Head, post, Table } from '@/components/kit'
 import { Loading, Note, useLoad, useMe } from '@/components/ui'
 import { dateTime, STATUS } from '@/lib/format'
-const NAME: Record<string, string> = { listing: 'Listings and jobs', diary: 'HK Diaries', page: 'Pages and posts', banner: 'Banners' }
+const NAME: Record<string, string> = { listing: 'Listings and jobs', diary: 'Diaries', page: 'Pages and posts', banner: 'Banners' }
 const BACK: Record<string, string> = { diary: 'It comes back as a draft.', page: 'It comes back as not public.', banner: 'It comes back switched off.' }
 export default function P() {
   const { can } = useMe(), url = useSearchParams(), at = url.toString(), [f, setF] = useState<{ type: string; q: string; page: number }>()

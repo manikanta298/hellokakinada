@@ -7,6 +7,7 @@ import type { ListingModule, ListingStatus } from '../generated/enums.ts'
 import { audit } from '../lib/audit.ts'
 import { db, json } from '../lib/db.ts'
 import { ApiError, bad, conflict, notFound } from '../lib/errors.ts'
+import { face, faceSelect } from '../lib/face.ts'
 import { Page, paged, route, skip } from '../lib/http.ts'
 import { notify, notifyStaff } from '../lib/notify.ts'
 import { hit } from '../lib/ratelimit.ts'
@@ -24,7 +25,7 @@ export const WORK_MODES = ['On-Site', 'Remote', 'Hybrid'] as const
 export const PROPERTY_TYPES = ['House', 'Apartment', 'Lands', 'Commercial', 'Room', 'PG/Hostel', 'Other'] as const
 
 const activeSubs = () => { const now = new Date(); return { where: { status: 'ACTIVE' as const, startsAt: { lte: now }, endsAt: { gt: now } }, include: { plan: true } } }
-export const listingInclude = () => ({ category: { select: { id: true, name: true, slug: true, module: true } }, location: true, job: true, property: true, event: true, images: { orderBy: { sortOrder: 'asc' as const }, include: { media: true } }, subscriptions: activeSubs(), owner: { select: { id: true, name: true, slug: true, verifiedAt: true, createdAt: true, adminRoleId: true } } })
+export const listingInclude = () => ({ category: { select: { id: true, name: true, slug: true, module: true } }, location: true, job: true, property: true, event: true, images: { orderBy: { sortOrder: 'asc' as const }, include: { media: true } }, subscriptions: activeSubs(), owner: { select: { ...faceSelect, createdAt: true, adminRoleId: true } } })
 type Full = Prisma.ListingGetPayload<{ include: ReturnType<typeof listingInclude> }>
 export const plan = (l: Pick<Full, 'subscriptions'>) => { const s = [...l.subscriptions].sort((a, b) => b.plan.pricePaise - a.plan.pricePaise)[0]; return s ? { name: s.plan.name, endsAt: s.endsAt, benefits: { ...noBenefits, ...json(s.benefits, {}) } as Benefits } : null }
 export async function freeBenefits(): Promise<Benefits> { return { ...noBenefits, ...json((await db.subscriptionPlan.findUnique({ where: { key: 'free' } }))?.benefits, {}) } }
@@ -37,7 +38,7 @@ export function view(l: Full, o: { owner?: boolean; phonePublic?: boolean; free:
     job: l.job, property: l.property, event: l.event, images: l.images.filter((i) => !isVideo(i.media)).map((i) => ({ id: i.mediaId, url: storage.url(i.media.key), thumb: storage.url(i.media.thumbKey ?? i.media.key), width: i.media.width, height: i.media.height })),
     /* A plan's videos are uploaded ones first, then YouTube. */
     ...(() => { const clips = l.images.filter((i) => isVideo(i.media)).map((i) => clipView(i.media)).slice(0, o.owner ? undefined : b.maxVideos); return { clips, videos: json<string[]>(l.videos, []).slice(0, o.owner ? undefined : Math.max(0, b.maxVideos - clips.length)) } })(),
-    claimable: claimable(l), featured: !!l.featuredUntil && l.featuredUntil > new Date(), verified: !!l.verifiedAt, premium: !!p, rating: { average: l.ratingAvg, count: l.ratingCount }, owner: l.owner && { name: l.owner.name, slug: l.owner.slug, verified: !!l.owner.verifiedAt, memberSince: l.owner.createdAt },
+    claimable: claimable(l), featured: !!l.featuredUntil && l.featuredUntil > new Date(), verified: !!l.verifiedAt, premium: !!p, rating: { average: l.ratingAvg, count: l.ratingCount }, owner: l.owner && { ...face(l.owner), memberSince: l.owner.createdAt },
     phoneMasked: l.phone && maskPhone(l.phone), hasWhatsapp: !!(b.whatsappButton && (l.whatsapp ?? l.phone)), phone: o.owner || o.phonePublic ? l.phone : undefined, seoTitle: l.seoTitle, seoDescription: l.seoDescription, publishedAt: l.publishedAt, createdAt: l.createdAt, updatedAt: l.updatedAt, expiresAt: l.expiresAt,
     ...(o.owner && { status: l.status, statusReason: l.statusReason, whatsapp: l.whatsapp, email: l.email, plan: p, benefits: b }),
   }
@@ -84,7 +85,7 @@ route('get', '/listings/:slug', { summary: 'One published listing by slug', acce
   const o = { free, phonePublic: cfg.phoneVisibility === 'PUBLIC' && (!!req.auth || !(await setting('site')).loginToOpen) }
   return { ...view(l, o), related: related.map((r) => view(r, o)), reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, body: r.body, reply: r.reply, repliedAt: r.repliedAt, name: r.user.name, createdAt: r.createdAt })) }
 } })
-route('get', '/vendors/:slug', { summary: 'Public profile of a listing owner', access: 'public', async handler({ params }) { const u = await db.user.findFirst({ where: { slug: params.slug, status: 'ACTIVE' } }); if (!u || !(await db.listing.count({ where: { ownerId: u.id, ...publicWhere() } }))) throw notFound('Profile'); return { name: u.name, slug: u.slug, bio: u.bio, verified: !!u.verifiedAt, memberSince: u.createdAt } } })
+route('get', '/vendors/:slug', { summary: 'Public profile of a listing owner', access: 'public', async handler({ req, params }) { const u = await db.user.findFirst({ where: { slug: params.slug, status: 'ACTIVE' } }); const posts = u ? await db.listing.count({ where: { ownerId: u.id, ...publicWhere() } }) : 0; /* Someone who has posted nothing is shown only to other members. */ if (!u || (!posts && !req.auth)) throw notFound('Profile'); return { ...face(u), bio: u.bio, memberSince: u.createdAt, posts } } })
 
 const opt = (n: number) => z.string().trim().max(n).nullish().transform((v) => v || null)
 const url = z.union([z.literal(''), z.url({ protocol: /^https?$/, message: 'Enter a full link starting with https://' })]).nullish().transform((v) => v || null)

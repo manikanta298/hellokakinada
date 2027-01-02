@@ -6,17 +6,17 @@ import { db } from '../lib/db.ts'
 import { ApiError, notFound } from '../lib/errors.ts'
 import { Page, paged, route, skip } from '../lib/http.ts'
 import { hit } from '../lib/ratelimit.ts'
-import { addDays, uniqueSlug } from '../lib/util.ts'
+import { addDays, parsePhone, uniqueSlug } from '../lib/util.ts'
 import { toBin } from './bin.ts'
 import { storage } from '../providers/storage.ts'
 import { isVideo } from './media.ts'
-/* HK Diaries: photos and videos of the town. Only staff with the permission post; everyone can watch, like and share. */
+/* Diaries: photos and videos of the town. Only staff with the permission post; everyone can watch, like and share. */
 export const DIARY_CATEGORIES = [['events', 'Events & Festivals'], ['kakinada-life', 'Kakinada Life'], ['food', 'Food & Restaurants'], ['tourism', 'Tourism & Places'], ['business', 'Business Updates'], ['lifestyle', 'Lifestyle'], ['highlights', 'Local Highlights'], ['community', 'Community Stories']] as const
 const KEYS = DIARY_CATEGORIES.map(([k]) => k) as [string, ...string[]], NAME = new Map<string, string>(DIARY_CATEGORIES), categories = DIARY_CATEGORIES.map(([key, name]) => ({ key, name }))
 const inc = { media: { orderBy: { sortOrder: 'asc' as const }, include: { media: true } } }, show = () => ({ published: true, deletedAt: null, publishedAt: { lte: new Date() } })
 type Full = Prisma.DiaryPostGetPayload<{ include: typeof inc }>
-const view = (p: Full) => ({ id: p.id, code: code('diary', p.no), slug: p.slug, title: p.title, caption: p.caption, category: { key: p.category, name: NAME.get(p.category) ?? p.category }, featured: p.featured, publishedAt: p.publishedAt, views: p.views, likes: p.likes, media: p.media.map(({ media: m }) => ({ id: m.id, kind: isVideo(m) ? 'video' as const : 'image' as const, url: storage.url(m.key), thumb: m.thumbKey ? storage.url(m.thumbKey) : null, width: m.width, height: m.height })) })
-const full = (p: Full) => ({ ...view(p), published: p.published, createdAt: p.createdAt, updatedAt: p.updatedAt })
+const view = (p: Full) => ({ id: p.id, code: code('diary', p.no), slug: p.slug, title: p.title, caption: p.caption, category: { key: p.category, name: NAME.get(p.category) ?? p.category }, featured: p.featured, publishedAt: p.publishedAt, views: p.views, likes: p.likes, credit: p.creditName || p.creditPhone || p.creditWebsite || p.creditNote ? { name: p.creditName, phone: p.creditPhone, website: p.creditWebsite, note: p.creditNote } : null, media: p.media.map(({ media: m }) => ({ id: m.id, kind: isVideo(m) ? 'video' as const : 'image' as const, url: storage.url(m.key), thumb: m.thumbKey ? storage.url(m.thumbKey) : null, width: m.width, height: m.height })) })
+const full = (p: Full) => ({ ...view(p), credit: { name: p.creditName, phone: p.creditPhone, website: p.creditWebsite, note: p.creditNote }, published: p.published, createdAt: p.createdAt, updatedAt: p.updatedAt })
 
 route('get', '/diaries', { tag: 'diaries', summary: 'Published posts. sort=trending puts the most liked and watched of the last 30 days first', access: 'public', query: Page.extend({ category: z.enum(KEYS).optional(), sort: z.enum(['recent', 'trending']).default('recent'), featured: z.enum(['1']).optional() }), async handler({ query: q }) {
   const where: Prisma.DiaryPostWhereInput = { ...show(), ...(q.category && { category: q.category }), ...(q.featured && { featured: true }), ...(q.sort === 'trending' && { publishedAt: { lte: new Date(), gte: addDays(new Date(), -30) } }) }
@@ -37,8 +37,9 @@ async function mark(id: string, visitorKey: string, set: { viewed?: boolean; lik
 route('post', '/diaries/:id/view', { tag: 'diaries', summary: 'Count one visitor who saw the post', access: 'public', body: z.object({ visitorKey: visitor }), async handler({ req, params, body }) { await hit(`dview:${req.ip}`, 600, 3600); return mark(params.id, body.visitorKey, { viewed: true }) } })
 route('post', '/diaries/:id/like', { tag: 'diaries', summary: 'Like a post, or take the like back', access: 'public', body: z.object({ visitorKey: visitor, liked: z.boolean() }), async handler({ req, params, body }) { await hit(`dlike:${req.ip}`, 200, 3600); return mark(params.id, body.visitorKey, { liked: body.liked }) } })
 
+const line = (n: number) => z.string().trim().max(n).nullish().transform((v) => v || null)
 const Post = z.object({ title: z.string().trim().min(3, 'Use at least 3 characters.').max(150), caption: z.string().trim().max(3000).nullish().transform((v) => v || null), /* The website no longer shows categories. The app still does, so a post keeps the one it has. */
-  category: z.enum(KEYS).optional(), featured: z.boolean().default(false), published: z.boolean().default(false), mediaIds: z.array(z.string()).min(1, 'Add at least one photo or video.').max(20, 'Add at most 20 photos and videos.') })
+  category: z.enum(KEYS).optional(), creditName: line(120), creditNote: line(500), creditPhone: z.string().trim().max(20).nullish().transform((v, c) => { if (!v) return null; const p = parsePhone(v); if (!p) c.addIssue({ code: 'custom', message: 'Enter a proper phone number.' }); return p }), creditWebsite: z.string().trim().max(300).nullish().transform((v, c) => { if (!v) return null; try { const u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`); if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) throw 0; return u.href } catch { c.addIssue({ code: 'custom', message: 'Enter a proper website address.' }); return null } }), featured: z.boolean().default(false), published: z.boolean().default(false), mediaIds: z.array(z.string()).min(1, 'Add at least one photo or video.').max(20, 'Add at most 20 photos and videos.') })
 async function check(ids: string[], userId: string, postId?: string) {
   const all = [...new Set(ids)], m = await db.media.findMany({ where: { id: { in: all } }, include: { listingImage: true, diaryMedia: true } })
   if (m.length !== all.length || m.some((x) => x.listingImage || (x.diaryMedia ? x.diaryMedia.postId !== postId : x.ownerId !== userId))) throw new ApiError(422, 'VALIDATION', 'Please check the highlighted fields.', { fields: { mediaIds: 'One of the files could not be used. Please upload it again.' } })

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Prisma } from '../generated/client.ts'
 import { leadCode, listingCode } from '../lib/code.ts'
 import { db } from '../lib/db.ts'
+import { face, faceSelect } from '../lib/face.ts'
 import { bad, notFound } from '../lib/errors.ts'
 import { route } from '../lib/http.ts'
 import { notify } from '../lib/notify.ts'
@@ -22,16 +23,18 @@ export const line = (m: { body: string; leadId?: string | null; file?: { kind: s
 const about = { select: { id: true, no: true, module: true, title: true, slug: true, status: true, ownerId: true } }
 const card = (l: Prisma.ListingGetPayload<typeof about> | null) => l && { id: l.id, code: listingCode(l), title: l.title, slug: l.slug, job: l.module === 'JOB', live: l.status === 'PUBLISHED' }
 
+/* Their app or browser asked for news, so what was sent to them has arrived. */
+export const arrived = (me: string) => db.message.updateMany({ where: { recipientId: me, deliveredAt: null }, data: { deliveredAt: new Date() } })
 route('get', '/me/chats', { tag, summary: 'My conversations, one for each member and listing, newest first', access: 'user', async handler({ user }) {
-  const out = await blockedBy(user.id), rows = await db.message.findMany({ where: { OR: [{ senderId: user.id, recipientId: { notIn: out } }, { recipientId: user.id, senderId: { notIn: out } }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 3000, include: { ...inc, listing: about } }), t = new Map<string, any>()
+  await arrived(user.id); const out = await blockedBy(user.id), rows = await db.message.findMany({ where: { OR: [{ senderId: user.id, recipientId: { notIn: out } }, { recipientId: user.id, senderId: { notIn: out } }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 3000, include: { ...inc, listing: about } }), t = new Map<string, any>()
   for (const m of rows) {
     const who = m.senderId === user.id ? m.recipientId : m.senderId, k = `${who}|${m.listingId ?? ''}`, mine = m.senderId === user.id
-    const x = t.get(k) ?? { userId: who, listing: card(m.listing), owner: m.listing?.ownerId === user.id, last: { text: line(m).slice(0, 140), at: m.createdAt, mine, read: !!m.readAt }, unread: 0 }; if (!mine && !m.readAt) x.unread++; t.set(k, x)
+    const x = t.get(k) ?? { userId: who, listing: card(m.listing), owner: m.listing?.ownerId === user.id, last: { text: line(m).slice(0, 140), at: m.createdAt, mine, read: !!m.readAt, delivered: !!(m.deliveredAt ?? m.readAt) }, unread: 0 }; if (!mine && !m.readAt) x.unread++; t.set(k, x)
   }
-  const names = new Map((await db.user.findMany({ where: { id: { in: [...new Set([...t.values()].map((x) => x.userId))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name])); return [...t.values()].map((x) => ({ ...x, name: names.get(x.userId) ?? 'Member' }))
+  const who = new Map((await db.user.findMany({ where: { id: { in: [...new Set([...t.values()].map((x) => x.userId))] } }, select: faceSelect })).map((u) => [u.id, face(u)])); return [...t.values()].map((x) => ({ ...x, ...(who.get(x.userId) ?? { name: 'Member', slug: null, photo: null, verified: false }) }))
 } })
 const show = (m: Row, me: string, names: Record<string, string>) => ({
-  id: m.id, body: m.body, mine: m.senderId === me, readAt: m.readAt, createdAt: m.createdAt, file: m.file,
+  id: m.id, body: m.body, mine: m.senderId === me, readAt: m.readAt, deliveredAt: m.deliveredAt ?? m.readAt, createdAt: m.createdAt, file: m.file,
   application: m.leadId ? { code: m.lead && leadCode(m.lead), status: m.senderId === me ? undefined : m.lead?.status, from: m.lead?.name ?? names[m.senderId], to: names[m.recipientId], resume: m.lead?.resume ?? null } : null,
 })
 /* Which listing a conversation is about: “none” is for the few old ones that never named one. */
@@ -42,10 +45,10 @@ async function pick(me: string, other: string, listing?: string) {
 }
 route('get', '/me/chats/:userId', { tag, summary: 'One conversation; opening it marks it as read. Without a listing, the latest with this member', access: 'user', query: z.object({ listing: Which, limit: z.coerce.number().int().min(1).max(500).default(40) }), async handler({ params, query, user }) {
   const listingId = await pick(user.id, params.userId, query.listing), where = { ...between(user.id, params.userId), listingId }
-  const [rows, total, who, l, blocked] = await Promise.all([db.message.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: query.limit, include: inc }), db.message.count({ where }), db.user.findUnique({ where: { id: params.userId }, select: { name: true, status: true } }), listingId ? db.listing.findUnique({ where: { id: listingId }, ...about }) : null, blockedBy(user.id)]); if (!total) throw notFound('Conversation')
-  await db.message.updateMany({ where: { senderId: params.userId, recipientId: user.id, listingId, readAt: null }, data: { readAt: new Date() } })
+  const [rows, total, who, l, blocked] = await Promise.all([db.message.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: query.limit, include: inc }), db.message.count({ where }), db.user.findUnique({ where: { id: params.userId }, select: { ...faceSelect, status: true } }), listingId ? db.listing.findUnique({ where: { id: listingId }, ...about }) : null, blockedBy(user.id)]); if (!total) throw notFound('Conversation')
+  await db.message.updateMany({ where: { senderId: params.userId, recipientId: user.id, listingId, readAt: null }, data: { readAt: new Date() } }); await arrived(user.id)
   const names = { [user.id]: user.name, [params.userId]: who?.name ?? 'Member' }
-  return { userId: params.userId, name: names[params.userId], active: who?.status === 'ACTIVE', blocked: blocked.includes(params.userId), listing: card(l), owner: l?.ownerId === user.id, total, items: rows.reverse().map((m) => show(m, user.id, names)) }
+  return { userId: params.userId, slug: null, photo: null, verified: false, ...(who && face(who)), name: names[params.userId], page: !!who && !!(await db.listing.findFirst({ where: { ownerId: params.userId, ...publicWhere() }, select: { id: true } })), active: who?.status === 'ACTIVE', blocked: blocked.includes(params.userId), listing: card(l), owner: l?.ownerId === user.id, total, items: rows.reverse().map((m) => show(m, user.id, names)) }
 } })
 
 const receive = (req: any, res: any, next: any) => multer({ storage: multer.memoryStorage(), limits: { fileSize: PHOTO_MAX, files: 1, fields: 5, fieldSize: 20_000 }, defParamCharset: 'utf8' }).single('file')(req, res, (e: any) => next(e ? bad('FILE', e.code === 'LIMIT_FILE_SIZE' ? 'The file is too large. A photo can be at most 5 MB and a resume at most 1 MB.' : 'The file could not be read. Please choose it again.') : undefined))

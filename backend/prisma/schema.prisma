@@ -589,6 +589,8 @@ model Message {
   recipientId String
   listingId   String?
   body        String    @db.Text
+  /// When the other person's app or browser had it
+  deliveredAt DateTime?
   readAt      DateTime?
   createdAt   DateTime  @default(now())
   /// The job application this message shows
@@ -695,6 +697,11 @@ model DiaryPost {
   views       Int       @default(0)
   likes       Int       @default(0)
   authorId    String?
+  /// Whose photo, shop or event it is, as staff typed it
+  creditName    String?  @db.VarChar(120)
+  creditPhone   String?  @db.VarChar(20)
+  creditWebsite String?  @db.VarChar(300)
+  creditNote    String?  @db.VarChar(500)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   media       DiaryMedia[]

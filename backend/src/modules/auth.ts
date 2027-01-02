@@ -7,6 +7,8 @@ import { clearSession, startSession } from '../lib/auth.ts'
 import { hashPassword, sha256, token, verifyPassword } from '../lib/crypto.ts'
 import { db, json } from '../lib/db.ts'
 import { ApiError, bad, conflict, notFound } from '../lib/errors.ts'
+import { dropFace } from './faces.ts'
+import { face, faceSelect } from '../lib/face.ts'
 import { route } from '../lib/http.ts'
 import { MAILED, NOTIFICATION_TYPES } from '../lib/notify.ts'
 import { enqueue } from '../lib/queue.ts'
@@ -30,7 +32,7 @@ async function takeTicket<T>(t: string, kind: string): Promise<T> {
 }
 export async function me(id: string) {
   const u = await db.user.findUniqueOrThrow({ where: { id }, include: { primaryProfileType: true, extraProfiles: { include: { profileType: true } }, location: true, _count: { select: { notifications: { where: { readAt: null } } } } } })
-  return { id: u.id, name: u.name, mobile: u.mobile, mobileVerified: !!u.mobileVerifiedAt, email: u.email, emailVerified: !!u.emailVerifiedAt, slug: u.slug, bio: u.bio, primaryProfileType: u.primaryProfileType, extraProfileTypes: u.extraProfiles.map((e) => e.profileType), location: u.location, hasPassword: !!u.passwordHash, googleLinked: !!u.googleSub, unread: u._count.notifications, createdAt: u.createdAt }
+  return { id: u.id, ...face(u), mobile: u.mobile, mobileVerified: !!u.mobileVerifiedAt, email: u.email, emailVerified: !!u.emailVerifiedAt, bio: u.bio, primaryProfileType: u.primaryProfileType, extraProfileTypes: u.extraProfiles.map((e) => e.profileType), location: u.location, hasPassword: !!u.passwordHash, googleLinked: !!u.googleSub, unread: u._count.notifications, createdAt: u.createdAt }
 }
 const tag = 'auth'
 /* By SMS an account needs a proven mobile. While codes go by email it needs a mobile on file and a proven email; the mobile is proven later, at the first sign-in after SMS starts. */
@@ -145,7 +147,7 @@ route('post', '/auth/google', { tag, summary: 'Sign in with a Google ID token; n
 } })
 route('post', '/auth/logout', { tag, summary: 'Sign out', access: 'user', async handler({ req, res }) { await db.session.deleteMany({ where: { id: req.auth!.sessionId } }); clearSession(res, 'USER') } })
 
-route('get', '/me', { summary: 'My profile', access: 'user', handler: ({ user }) => me(user.id) })
+route('get', '/me', { summary: 'My profile', access: 'user', async handler({ user }) { await db.message.updateMany({ where: { recipientId: user.id, deliveredAt: null }, data: { deliveredAt: new Date() } }); return me(user.id) } })
 route('patch', '/me', { summary: 'Update my profile and additional roles', access: 'user', body: z.object({ name: Name.optional(), email: Email.nullable().optional(), bio: z.string().max(1000).nullable().optional(), locationId: z.string().nullable().optional(), primaryProfileTypeId: z.string().optional(), extraProfileTypeIds: z.array(z.string()).max(12).optional() }), async handler({ body, user }) {
   const { extraProfileTypeIds: ex, ...d } = body
   if (d.email && d.email !== user.email && (await db.user.findUnique({ where: { email: d.email } }))) throw conflict('EMAIL_TAKEN', 'This email address is already used by another account.')
@@ -186,12 +188,17 @@ route('delete', '/me', { summary: 'Delete my account and personal details', acce
     await tx.message.deleteMany({ where: { senderId: user.id } }); await tx.savedSearch.deleteMany({ where: { userId: user.id } }); await tx.listingClaim.deleteMany({ where: { userId: user.id } }); await tx.userBlock.deleteMany({ where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] } })
     await tx.listingImage.deleteMany({ where: { mediaId: { in: ids } } }); await tx.media.deleteMany({ where: { id: { in: ids } } })
     await tx.pushToken.deleteMany({ where: { userId: user.id } }); await tx.favourite.deleteMany({ where: { userId: user.id } }); await tx.notification.deleteMany({ where: { userId: user.id } }); await tx.session.deleteMany({ where: { userId: user.id } })
-    await tx.user.update({ where: { id: user.id }, data: { status: 'DELETED', name: 'Deleted user', slug: `deleted-${user.id}`, mobile: null, mobileVerifiedAt: null, email: null, passwordHash: null, googleSub: null, bio: null, locationId: null } })
+    await tx.user.update({ where: { id: user.id }, data: { status: 'DELETED', name: 'Deleted user', slug: `deleted-${user.id}`, mobile: null, mobileVerifiedAt: null, email: null, passwordHash: null, googleSub: null, bio: null, locationId: null, avatarKey: null, verifiedAt: null } })
   })
+  await dropFace(user.avatarKey)
   for (const f of files) for (const k of [f.key, f.thumbKey]) if (k) await storage.remove(k).catch((e) => console.error('[media] file not removed', k, e.message))
   await audit(req, 'account.delete', 'User', user.id); clearSession(res, 'USER')
 } })
-route('get', '/me/notifications', { summary: 'My notifications', access: 'user', handler: ({ user }) => db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 100 }) })
+route('get', '/me/notifications', { summary: 'My notifications', access: 'user', async handler({ user }) {
+  const n = await db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 100 }), by = (x: { type: string; link: string | null }) => (x.type === 'MESSAGE' ? /[?&]with=([\w-]+)/.exec(x.link ?? '')?.[1] : undefined)
+  /* A message shows who wrote it; everything else comes from Hello Kakinada itself. */
+  const who = new Map((await db.user.findMany({ where: { id: { in: [...new Set(n.map(by).filter(Boolean) as string[])] } }, select: faceSelect })).map((u) => [u.id, face(u)])); return n.map((x) => ({ ...x, from: who.get(by(x) ?? '') ?? null }))
+} })
 route('post', '/me/notifications/read', { summary: 'Mark notifications as read', access: 'user', body: z.object({ ids: z.array(z.string()).optional() }), async handler({ body, user }) { await db.notification.updateMany({ where: { userId: user.id, readAt: null, ...(body.ids && { id: { in: body.ids } }) }, data: { readAt: new Date() } }) } })
 route('get', '/me/notification-preferences', { summary: 'My notification settings', access: 'user', async handler({ user }) { const p = await db.notificationPreference.findMany({ where: { userId: user.id } }); return Object.entries(NOTIFICATION_TYPES).map(([type, label]) => ({ type, label, mailed: MAILED.includes(type), push: p.find((x) => x.type === type)?.push ?? true, email: p.find((x) => x.type === type)?.email ?? true })) } })
 route('put', '/me/notification-preferences', { summary: 'Change one notification setting', access: 'user', body: z.object({ type: z.enum(Object.keys(NOTIFICATION_TYPES) as any), push: z.boolean(), email: z.boolean() }), async handler({ body, user }) { const b = body as any; await db.notificationPreference.upsert({ where: { userId_type: { userId: user.id, type: b.type } }, create: { userId: user.id, ...b }, update: { push: b.push, email: b.email } }) } })

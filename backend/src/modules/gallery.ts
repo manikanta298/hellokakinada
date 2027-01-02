@@ -37,7 +37,7 @@ async function uses(rows: Row[]) {
   const [banners, ads, pages] = await Promise.all([db.homeBanner.findMany({ where: { OR: [{ desktopId: { in: ids } }, { tabletId: { in: ids } }, { mobileId: { in: ids } }] } }), db.advertisement.findMany({ where: { imageKey: { in: keys } }, select: { id: true, title: true, imageKey: true } }), ids.length ? db.contentPage.findMany({ where: { html: { contains: '/20' } }, select: { id: true, title: true, html: true } }) : []])
   for (const r of rows) {
     const u = out.get(r.id)!; if (r.src === 'resume') { u.push({ where: 'Job application', title: r.listingTitle ?? 'A listing that is gone', id: r.id }); continue }
-    if (r.listingId) u.push({ where: 'Listing', title: r.listingTitle!, id: r.listingId }); if (r.diaryId) u.push({ where: 'HK Diaries', title: r.diaryTitle!, id: r.diaryId }); if (r.avatarOf) u.push({ where: 'Profile picture', title: r.avatarOf, id: r.avatarOf })
+    if (r.listingId) u.push({ where: 'Listing', title: r.listingTitle!, id: r.listingId }); if (r.diaryId) u.push({ where: 'Diaries', title: r.diaryTitle!, id: r.diaryId }); if (r.avatarOf) u.push({ where: 'Profile picture', title: r.avatarOf, id: r.avatarOf })
     for (const b of banners) if ([b.desktopId, b.tabletId, b.mobileId].includes(r.id)) u.push({ where: 'Homepage banner', title: b.title, id: b.id })
     for (const a of ads) if (a.imageKey === r.path) u.push({ where: 'Paid ad', title: a.title, id: a.id, block: 'A customer’s ad uses this picture, so it cannot be deleted here.' })
     const stem = r.path!.replace(/\.\w+$/, ''); for (const p of pages) if (p.html.includes(stem)) u.push({ where: 'Page', title: p.title, id: p.id, block: 'A page shows this picture. Take it out of the page first, under Pages and redirects.' })

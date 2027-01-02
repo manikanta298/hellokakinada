@@ -26,6 +26,6 @@ export const defaults: Settings = {
   banner: { slider: true, seconds: 6 },
   uploads: { photoMb: 15, videoMb: 100, videoKeepDays: 0 },
   app: { latestBuild: 0, minBuild: 0, storeUrl: 'https://play.google.com/store/apps/details?id=in.hellokakinada.app' },
-  site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '', loginToOpen: true },
+  site: { supportPhone: '', supportEmail: '', notice: '', noticeLink: '', loginToOpen: false },
 }
 export async function setting<K extends keyof Settings>(key: K): Promise<Settings[K]> { const r = await db.setting.findUnique({ where: { key } }); return { ...defaults[key], ...json(r?.value, {}) } as Settings[K] }

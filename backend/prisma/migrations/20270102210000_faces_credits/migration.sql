@@ -1,0 +1,5 @@
+ALTER TABLE `DiaryPost` ADD COLUMN `creditName` VARCHAR(120) NULL,
+    ADD COLUMN `creditPhone` VARCHAR(20) NULL,
+    ADD COLUMN `creditWebsite` VARCHAR(300) NULL,
+    ADD COLUMN `creditNote` VARCHAR(500) NULL;
+ALTER TABLE `Message` ADD COLUMN `deliveredAt` DATETIME(3) NULL;

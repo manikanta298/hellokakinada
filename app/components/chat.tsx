@@ -11,10 +11,8 @@ export const day = (d: string | number) => new Date(d).toLocaleDateString('en-CA
 export const dayName = (d: string) => (day(d) === day(Date.now()) ? 'Today' : day(d) === day(Date.now() - 864e5) ? 'Yesterday' : new Date(d).toLocaleDateString('en-IN', { ...Z, day: 'numeric', month: 'long', year: 'numeric' }))
 export const short = (d: string) => (dayName(d) === 'Today' ? clock(d) : dayName(d) === 'Yesterday' ? 'Yesterday' : new Date(d).toLocaleDateString('en-IN', { ...Z, day: 'numeric', month: 'short' }))
 export const size = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`)
-const TONES = [['#d8ecfb', '#0b4f83'], ['#d3f2e0', '#0c5a34'], ['#ffe3d3', '#8a3a12'], ['#e9e4ff', '#4a34a0'], ['#ffe9bf', '#6f4a00']]
-/* The first letter of a name in a round spot, the same colour for the same person everywhere. */
-export const Face = ({ name, s = 50 }: { name: string; s?: number }) => { const [bg, c] = TONES[[...name].reduce((a, x) => a + x.charCodeAt(0), 0) % TONES.length]; return <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ width: s, height: s, borderRadius: s / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}><T b c={c} style={{ fontSize: s * 0.38, lineHeight: s * 0.56 }}>{[...name.trim()][0]?.toUpperCase() ?? '?'}</T></View> }
-export const Ticks = ({ read }: { read: boolean }) => <MCI name={read ? 'check-all' : 'check'} size={16} color={read ? C.sea : C.soft} accessibilityLabel={read ? 'Read' : 'Sent'} />
+export { Face, Tick } from './face'
+export const Ticks = ({ read, got }: { read: boolean; got?: boolean }) => <MCI name={read || got ? 'check-all' : 'check'} size={16} color={read ? C.sea : C.soft} accessibilityLabel={read ? 'Read' : got ? 'Delivered' : 'Sent'} />
 type Resume = { name: string; bytes: number; mime: string }
 /* One look for every document, in messages and under Enquiries. The phone asks which app should open it or where to keep it. */
 export function FileBox({ f, path }: { f: Resume; path: string }) {
@@ -31,5 +29,5 @@ export function Bubble({ m, first }: { m: any; first: boolean }) {
     <View style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '86%', paddingHorizontal: 11, paddingTop: 8, paddingBottom: 5, borderRadius: 18, [m.mine ? 'borderBottomRightRadius' : 'borderBottomLeftRadius']: 5, backgroundColor: m.mine ? '#d3eaff' : '#fff', gap: 5 }}>
       {a && <View style={{ gap: 2, borderBottomWidth: m.body ? 1 : 0, borderColor: C.line, paddingBottom: 7 }}><T b c={C.deep}>Job application{a.code ? ` ${a.code}` : ''}</T><T v="s">From: <T v="s" b>{a.from}</T></T><T v="s">To: <T v="s" b>{a.to}</T></T><View style={{ marginTop: 6 }}>{a.resume ? <FileBox f={a.resume} path={path} /> : <T v="s" c={C.soft}>No resume with this application.</T>}</View></View>}
       {m.file?.kind === 'IMAGE' && <Photo id={m.id} f={m.file} />}{m.file?.kind === 'DOC' && <FileBox f={m.file} path={path} />}{m.body ? <T selectable>{m.body}</T> : null}
-      <View style={{ flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4 }}><T c={C.soft} style={{ fontSize: 11.5, lineHeight: 16 }}>{clock(m.createdAt)}</T>{m.mine && <Ticks read={!!m.readAt} />}</View></View></View>
+      <View style={{ flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4 }}><T c={C.soft} style={{ fontSize: 11.5, lineHeight: 16 }}>{clock(m.createdAt)}</T>{m.mine && <Ticks read={!!m.readAt} got={!!m.deliveredAt} />}</View></View></View>
 }
