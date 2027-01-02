@@ -4,13 +4,14 @@ import { env } from '../src/config.ts'
 import { hashPassword } from '../src/lib/crypto.ts'
 import { db } from '../src/lib/db.ts'
 import { PERMISSIONS } from '../src/lib/permissions.ts'
+import { PLACES } from '../src/lib/places.ts'
 import { addDays, mobile, slugify } from '../src/lib/util.ts'
 
-const L = async (name: string, type: any, parentId?: string, slug = slugify(name), sortOrder = 0) => db.location.upsert({ where: { slug }, create: { name, type, parentId, slug, sortOrder }, update: {} })
+const L = async (name: string, type: any, parentId?: string, slug = slugify(name), sortOrder = 0, at: { lat?: number; lng?: number } = {}) => db.location.upsert({ where: { slug }, create: { name, type, parentId, slug, sortOrder, ...at }, update: {} })
 export async function seed(demo = false) {
   const ap = await L('Andhra Pradesh', 'STATE'), dist = await L('Kakinada District', 'DISTRICT', ap.id)
-  const mandals = ['Kakinada', 'Samalkota', 'Pithapuram', 'Tuni', 'Gollaprolu', 'Karapa', 'Pedapudi', 'Tallarevu', 'Peddapuram', 'Jaggampeta', 'Gandepalle', 'Kirlampudi', 'Prathipadu', 'Yeleswaram']
-  const m = new Map<string, string>(); for (const [i, n] of mandals.entries()) m.set(n, (await L(n, 'MANDAL', dist.id, undefined, i)).id)
+  const m = new Map<string, string>(); for (const [i, [n, lat, lng]] of PLACES['kakinada-district'].entries()) m.set(n, (await L(n, 'MANDAL', dist.id, undefined, i, { lat, lng })).id)
+  const east = await L('East Godavari District', 'DISTRICT', ap.id, undefined, 1); for (const [i, [n, lat, lng]] of PLACES['east-godavari-district'].entries()) await L(n, 'MANDAL', east.id, undefined, i + 40, { lat, lng })
   for (const n of ['Sarpavaram', 'Ramanayyapeta', 'Gandhi Nagar', 'Vakalapudi', 'Bhanugudi Junction', 'Jagannaickpur', 'Madhura Nagar']) await L(n, 'LOCALITY', m.get('Kakinada'))
   await L('Other', 'MANDAL', dist.id, 'other', 99)
   const types = ['Student', 'Job Seeker', 'Business Owner', 'Self-Employed / Professional', 'Employer / Job Poster', 'Property Owner', 'Real Estate Agent / Mediator', 'Tenant / Property Seeker', 'Service Provider', 'General User']

@@ -7,6 +7,8 @@ import type { ListingModule, ListingStatus } from '../generated/enums.ts'
 import { audit } from '../lib/audit.ts'
 import { db, json } from '../lib/db.ts'
 import { ApiError, bad, conflict, notFound } from '../lib/errors.ts'
+import { find, suggest } from '../lib/find.ts'
+import { km } from '../lib/places.ts'
 import { face, faceSelect } from '../lib/face.ts'
 import { Page, paged, route, skip } from '../lib/http.ts'
 import { notify, notifyStaff } from '../lib/notify.ts'
@@ -56,7 +58,7 @@ async function descendants(table: 'location' | 'category', slug: string): Promis
 /* Without this, a % typed by a visitor would match everything. */
 const like = (v: string) => v.replace(/[%_\\]/g, '\\$&')
 const MODULES = ['BUSINESS', 'JOB', 'PROPERTY_SALE', 'PROPERTY_RENT', 'SERVICE', 'CLASSIFIED', 'EVENT', 'CANDIDATE'] as const
-const Search = Page.extend({ q: z.string().trim().max(100).optional(), category: z.string().optional(), location: z.string().optional(), module: z.enum(MODULES).optional(), jobType: z.string().optional(), workMode: z.string().optional(), propertyType: z.string().optional(), bedrooms: z.coerce.number().int().optional(), minPrice: z.coerce.number().optional(), maxPrice: z.coerce.number().optional(), featured: z.enum(['1']).optional(), owner: z.string().optional(), sort: z.enum(['recent', 'title', 'rating', 'price-asc', 'price-desc']).default('recent') })
+const Search = Page.extend({ q: z.string().trim().max(100).optional(), category: z.string().optional(), location: z.string().optional(), module: z.enum(MODULES).optional(), jobType: z.string().optional(), workMode: z.string().optional(), propertyType: z.string().optional(), bedrooms: z.coerce.number().int().optional(), minPrice: z.coerce.number().optional(), maxPrice: z.coerce.number().optional(), featured: z.enum(['1']).optional(), owner: z.string().optional(), near: z.string().max(100).optional(), sort: z.enum(['recent', 'title', 'rating', 'price-asc', 'price-desc']).default('recent') })
 export const SearchQuery = Search
 export async function searchWhere(q: z.infer<typeof Search>) {
   const words = like(q.q ?? '').split(/\s+/).filter(Boolean).slice(0, 6)
@@ -67,17 +69,32 @@ export async function searchWhere(q: z.infer<typeof Search>) {
   return where
 }
 export async function search(q: z.infer<typeof Search>, me?: string) {
-  const where = await searchWhere(q)
+  /* The usual order is: words that fit best, then what is closest to the person, then featured, then newest. */
+  const found = q.q ? await find(q.q) : null, where = await searchWhere({ ...q, q: undefined }); if (found) where.id = { in: [...found.score.keys()] }
   /* Someone who is signed in does not see the listings of members they blocked. */
   if (me) where.NOT = { owner: { blockedBy: { some: { blockerId: me } } } }
-  const orderBy: Prisma.ListingOrderByWithRelationInput[] = { recent: [{ featuredUntil: 'desc' as const }, { publishedAt: 'desc' as const }], title: [{ title: 'asc' as const }], rating: [{ ratingAvg: 'desc' as const }, { ratingCount: 'desc' as const }], 'price-asc': [{ pricePaise: 'asc' as const }], 'price-desc': [{ pricePaise: 'desc' as const }] }[q.sort]
-  const [items, total, free, cfg] = await Promise.all([db.listing.findMany({ where, orderBy: [...orderBy, { id: q.sort === 'recent' ? ('desc' as const) : ('asc' as const) }], ...skip(q), include: listingInclude() }), db.listing.count({ where }), freeBenefits(), setting('listing')]), open = cfg.phoneVisibility === 'PUBLIC' && (!!me || !(await setting('site')).loginToOpen)
-  return paged(items.map((l) => view(l, { free, phonePublic: open })), total, q)
+  const from = q.near ? await nearness(q.near) : null, usual = q.sort === 'recent', orderBy: Prisma.ListingOrderByWithRelationInput[] = { recent: [{ featuredUntil: 'desc' as const }, { publishedAt: 'desc' as const }], title: [{ title: 'asc' as const }], rating: [{ ratingAvg: 'desc' as const }, { ratingCount: 'desc' as const }], 'price-asc': [{ pricePaise: 'asc' as const }], 'price-desc': [{ pricePaise: 'desc' as const }] }[q.sort]
+  let ids: string[] | undefined, total: number
+  if (usual && (from || found)) {
+    const now = new Date(), all = await db.listing.findMany({ where, select: { id: true, locationId: true, featuredUntil: true, publishedAt: true } }), key = all.map((l) => ({ id: l.id, fit: Math.round((found?.score.get(l.id) ?? 0) / 4), band: from?.(l.locationId) ?? 0, top: l.featuredUntil && l.featuredUntil > now ? 1 : 0, at: l.publishedAt?.getTime() ?? 0 }))
+    key.sort((a, b) => b.fit - a.fit || a.band - b.band || b.top - a.top || b.at - a.at || (a.id < b.id ? 1 : -1)); total = key.length; ids = key.slice((q.page - 1) * q.limit, q.page * q.limit).map((k) => k.id)
+  } else total = await db.listing.count({ where })
+  const [rows, free, cfg] = await Promise.all([ids ? db.listing.findMany({ where: { id: { in: ids } }, include: listingInclude() }) : db.listing.findMany({ where, orderBy: [...orderBy, { id: usual ? ('desc' as const) : ('asc' as const) }], ...skip(q), include: listingInclude() }), freeBenefits(), setting('listing')]), open = cfg.phoneVisibility === 'PUBLIC' && (!!me || !(await setting('site')).loginToOpen)
+  const items = ids ? ids.map((id) => rows.find((r) => r.id === id)!).filter(Boolean) : rows
+  return { ...paged(items.map((l) => view(l, { free, phonePublic: open })), total, q), ...(found?.meant && { meant: found.meant }), ...(found?.loose && { loose: true }) }
+}
+/* How far each place is from the one given, in steps: the same town, near, in reach, a trip, further. Inside a step the usual order holds. No place given counts as Kakinada, a little later. */
+export async function nearness(slug: string) {
+  const all = await db.location.findMany({ select: { id: true, slug: true, parentId: true, lat: true, lng: true } }), by = new Map(all.map((l) => [l.id, l]))
+  const at = (l?: (typeof all)[number]): { lat: number; lng: number; town: string } | null => (!l ? null : l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng, town: l.id } : l.parentId ? at(by.get(l.parentId)) : null), me = at(all.find((l) => l.slug === slug)); if (!me) return null
+  const home = at(all.find((l) => l.slug === 'kakinada')), step = (d: number) => (d <= 12 ? 1 : d <= 30 ? 2 : d <= 55 ? 3 : 4)
+  const band = new Map(all.map((l) => { const a = at(l); return [l.id, a ? (a.town === me.town ? 0 : step(km(me, a)))  : null] as const })), other = home ? (home.town === me.town ? 0.5 : step(km(me, home)) + 0.5) : 5; return (id: string | null) => (id ? band.get(id) : null) ?? other
 }
 route('get', '/listings', { summary: 'Search published listings', access: 'public', query: Search, handler: ({ query, req }) => search(query, req.auth?.user.id) })
 route('get', '/listings/suggest', { summary: 'Search suggestions', access: 'public', query: z.object({ q: z.string().trim().min(2).max(60) }), async handler({ query }) {
-  const [categories, listings, locations] = await Promise.all([db.category.findMany({ where: { active: true, name: { contains: like(query.q) } }, take: 4, select: { name: true, slug: true } }), db.listing.findMany({ where: { ...publicWhere(), title: { contains: like(query.q) } }, take: 5, select: { title: true, slug: true } }), db.location.findMany({ where: { active: true, name: { contains: like(query.q) } }, take: 3, select: { name: true, slug: true } })])
-  return { categories, listings, locations }
+  const [c, p, hit] = await Promise.all([db.category.findMany({ where: { active: true }, select: { name: true, slug: true } }), db.location.findMany({ where: { active: true, type: { in: ['MANDAL', 'LOCALITY'] }, slug: { not: 'other' } }, select: { name: true, slug: true } }), find(query.q)])
+  const ids = [...hit.score].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([id]) => id), l = await db.listing.findMany({ where: { id: { in: ids }, ...publicWhere() }, select: { id: true, title: true, slug: true } })
+  return { categories: suggest(query.q, c, 4), listings: ids.map((id) => l.find((x) => x.id === id)).filter((x) => !!x).slice(0, 5).map(({ title, slug }) => ({ title, slug })), locations: suggest(query.q, p, 3) }
 } })
 route('get', '/listings/:slug', { summary: 'One published listing by slug', access: 'public', async handler({ req, params }) {
   const l = await db.listing.findFirst({ where: { slug: params.slug, ...publicWhere() }, include: listingInclude() }); if (!l) throw notFound('Listing')

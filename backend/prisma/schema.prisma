@@ -193,6 +193,9 @@ model Location {
   parentId  String?
   active    Boolean      @default(true)
   sortOrder Int          @default(0)
+  /// The middle of the town; a part of a town uses its town's
+  lat       Float?
+  lng       Float?
   parent    Location?    @relation("tree", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   children  Location[]   @relation("tree")
   listings  Listing[]

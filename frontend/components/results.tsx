@@ -1,6 +1,7 @@
 import { SlidersHorizontal } from 'lucide-react'
 import Link from 'next/link'
-import { get, meta } from '@/lib/server'
+import { PlaceButton } from './place'
+import { get, meta, place } from '@/lib/server'
 import type { Listing, Paged } from '@/lib/types'
 import { SaveSearch } from './save-search'
 import { ListingRow } from './listing-row'
@@ -9,7 +10,7 @@ export const clean = (sp: Record<string, string | string[] | undefined>) => Obje
 const Sel = ({ n, l, v, o }: { n: string; l: string; v?: string; o: [string, string][] }) => <label className="text-[.93rem]"><span className="mb-1 block font-semibold">{l}</span><select name={n} defaultValue={v ?? ''} className="field">{o.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select></label>
 async function searchName(p: Record<string, string>) { const m = await meta().catch(() => null), c = m?.categories.find((x) => x.slug === p.category)?.name, l = m?.locations.find((x) => x.slug === p.location)?.name, what = [p.q, p.jobType, p.workMode === 'Remote' && 'work from home', p.propertyType, c ?? (p.module === 'JOB' ? 'jobs' : !p.q && 'listings')].filter(Boolean).join(' '); return (what + (l ? ` in ${l}` : '')).slice(0, 100) }
 export async function Results({ q, fixed = {}, path, module }: { q: Record<string, string>; fixed?: Record<string, string>; path: string; module?: string }) {
-  const all = { ...q, ...fixed }, r = (await get<Paged<Listing>>('/listings?' + new URLSearchParams(all), 30).catch(() => null))
+  const all = { ...q, ...fixed }, mine = !fixed.owner && !q.location && (!q.sort || q.sort === 'recent'), now = mine ? await place() : undefined, places = mine ? (await meta()).locations : [], r = (await get<Paged<Listing>>('/listings?' + new URLSearchParams({ ...all, ...(now && { near: now }) }), 30).catch(() => null))
   const url = (o: Record<string, string>) => { const u = new URLSearchParams({ ...q, ...o }); for (const k of Object.keys(fixed)) u.delete(k); if (u.get('page') === '1') u.delete('page'); return path + (u.size ? '?' + u : '') }
   const job = module === 'JOB', prop = module?.startsWith('PROPERTY')
   const quick: [string, Record<string, string>][] = job ? [['All', { jobType: '', workMode: '' }], ['Full-time', { jobType: 'Full-time' }], ['Part-time', { jobType: 'Part-time' }], ['Fresher', { jobType: 'Fresher' }], ['Internships', { jobType: 'Internships' }], ['Work from home', { workMode: 'Remote' }]] : prop ? [['All', { propertyType: '' }], ...['House', 'Apartment', 'Lands', 'Commercial', 'Room', 'PG/Hostel'].map((x) => [x, { propertyType: x }] as [string, Record<string, string>])] : []
@@ -25,6 +26,8 @@ export async function Results({ q, fixed = {}, path, module }: { q: Record<strin
     <section aria-label="Results">
       {!r ? <p className="py-6">These results could not be loaded. Check the filters, or try again in a moment.</p> : <>
         <p className="text-[1.15rem] font-bold">{r.total === 0 ? 'Nothing matches yet' : `${r.total.toLocaleString('en-IN')} ${r.total === 1 ? 'result' : 'results'}`}</p>
+        {r.meant && <p className="mt-1">Showing results for <strong translate="no">{r.meant}</strong></p>}{r.loose && <p className="mt-1 text-soft">Nothing has all of these words. These come closest.</p>}
+        {mine && <p><PlaceButton places={places} now={now} empty="Show what is near me first" className="link inline-flex min-h-[40px] items-center gap-1.5" /></p>}
         <SaveSearch params={all} name={await searchName(all)} />
         <div className="mt-3 grid grid-cols-1 gap-3">{r.items.map((l) => <ListingRow key={l.id} l={l} />)}</div>
         {!r.total && <p className="py-6">Try fewer words, or a wider area. You can also <Link className="link" href="/submit-listing/">add a listing</Link>.</p>}
