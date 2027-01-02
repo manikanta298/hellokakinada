@@ -1130,4 +1130,6 @@ export const TE: Record<string, string> = {
   "Devarapalli": "దేవరపల్లి",
   "Gopalapuram": "గోపాలపురం",
   "Nallajerla": "నల్లజర్ల",
+  "Results for “{0}”": "“{0}” ఫలితాలు",
+  "Results for {0}": "{0} ఫలితాలు",
 }

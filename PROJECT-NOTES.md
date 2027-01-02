@@ -174,3 +174,4 @@ Code: `backend/src/lib/wpimport.ts` (the copy itself), `backend/src/modules/olds
 - **Search (2 January 2027):** own server, no outside service (`backend/src/lib/find.ts`): words in memory, rebuilt when a listing changes, forgives small spelling slips, knows common Telugu words, says "Showing results for …", suggestions at `/listings/suggest`. A search engine such as Elasticsearch is worth its cost only with tens of thousands of listings.
 - **Message sounds (2 January 2027):** typing and sending (`lib/sound.ts`, `sounds/*.wav`, made by us). Off switch in the conversation's menu and, in the app, in Alert settings. In the app they are silent when the phone is on silent or vibrate.
 - `expo-location` and `expo-audio` need app build 12 or newer. Checks: `backend/test/find.test.ts`, `e2e/near.py`.
+- **Newest test app:** build 12 (2 January 2027), runtime `2.0.0-42afca3d40`. Builds 10 and 11 get no more updates.
